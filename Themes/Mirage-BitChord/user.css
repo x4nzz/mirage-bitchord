@@ -180,17 +180,66 @@
   padding: 0 !important;
 }
 
+/* The stock container stacks (column); the pill needs one flat row. */
 .main-nowPlayingBar-container {
   display: flex !important;
+  flex-direction: row !important;
   align-items: center !important;
-  gap: 12px;
+  justify-content: stretch !important;
+  gap: 0 !important;
+  width: 100% !important;
+}
+
+.main-nowPlayingBar-nowPlayingBar {
+  display: grid !important;
+  grid-template-columns: 250px minmax(0, 1fr) 250px !important;
+  align-items: center !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  gap: 12px !important;
 }
 
 /* Left: 40×40 cover + title block */
 .main-nowPlayingBar-left {
-  flex: 1 1 30%;
+  flex: 0 0 auto !important;
+  width: 100% !important;
   min-width: 0;
   gap: 10px !important;
+}
+
+.main-nowPlayingBar-left > * {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  overflow: hidden !important;
+}
+
+/* Third-party library pills ("First time" etc.) crowd the title block. */
+.main-nowPlayingBar-left .ls-pill {
+  display: none !important;
+}
+
+.main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+.main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] > * {
+  min-width: 0 !important;
+}
+
+.main-nowPlayingBar-left .main-nowPlayingWidget-trackInfo,
+.main-nowPlayingBar-left .main-trackInfo-container {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  width: auto !important;
+}
+
+.main-nowPlayingBar-left .main-trackInfo-overlay {
+  overflow: hidden !important;
 }
 
 .main-nowPlayingBar-left .cover-art,
@@ -203,9 +252,22 @@
   overflow: hidden !important;
 }
 
+.main-nowPlayingBar-left .cover-art img {
+  border-radius: 6px !important;
+}
+
+.main-nowPlayingBar-left .cover-art,
+.main-nowPlayingBar-left .cover-art *,
+.main-nowPlayingBar-left .main-nowPlayingWidget-coverArt,
+.main-nowPlayingBar-left .main-nowPlayingWidget-coverArt * {
+  border-radius: 6px !important;
+}
+
 .main-nowPlayingBar-left img {
   width: 40px !important;
   height: 40px !important;
+  max-width: 40px !important;
+  max-height: 40px !important;
   object-fit: cover !important;
   border-radius: 6px !important;
 }
@@ -234,13 +296,61 @@
 
 /* Center: controls + progress */
 .main-nowPlayingBar-center {
-  flex: 0 1 440px;
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  max-width: none !important;
   display: flex !important;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
   min-width: 0;
+}
+
+/* Spotify leaves these wrappers at zero width inside a shrink-to-fit
+   column; pin them so the controls and progress bar claim real space. */
+.main-nowPlayingBar-center > .player-controls {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  gap: 1px !important;
+}
+
+.main-nowPlayingBar-center .player-controls__buttons {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: auto !important;
+  gap: 14px !important;
+}
+
+.main-nowPlayingBar-center .player-controls__left,
+.main-nowPlayingBar-center .player-controls__right {
+  display: flex !important;
+  align-items: center !important;
+  gap: 14px !important;
+}
+
+.main-nowPlayingBar-center .playback-bar {
+  display: flex !important;
+  align-items: center !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  gap: 8px !important;
+}
+
+/* Middle slot is the bar itself; Spotify ships it shrink-to-zero. */
+.main-nowPlayingBar-center .playback-bar > *:nth-child(2) {
+  flex: 1 1 auto !important;
+  width: auto !important;
+  min-width: 80px !important;
 }
 
 .main-nowPlayingBar-center .player-controls,
@@ -332,8 +442,9 @@
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
   color: var(--mb-misc);
-  min-width: 32px;
+  min-width: 28px;
   letter-spacing: 0.2px;
+  flex: 0 0 auto;
 }
 
 .main-playbackBarRemainingTime-container {
@@ -368,10 +479,24 @@
 
 /* Right: utility icons */
 .main-nowPlayingBar-right {
-  flex: 1 1 30%;
+  flex: 0 0 auto;
   min-width: 0;
   justify-content: flex-end;
-  gap: 4px !important;
+  gap: 2px !important;
+}
+
+/* Device picker, miniplayer and fullscreen do not earn their pixels in a
+   780px pill; the rest stay reachable from the window chrome. */
+.main-nowPlayingBar-right [aria-label="Connect to a device"],
+.main-nowPlayingBar-right [data-testid="pip-toggle-button"],
+.main-nowPlayingBar-right [data-testid="fullscreen-mode-button"] {
+  display: none !important;
+}
+
+/* Unlabelled buttons here are third-party extension icons (wavelink, jam).
+   They stay out of the pill so the labelled Spotify controls fit. */
+.main-nowPlayingBar-extraControls > button:not([aria-label]) {
+  display: none !important;
 }
 
 .main-nowPlayingBar-extraControls button,

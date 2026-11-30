@@ -539,7 +539,32 @@
      ------------------------------------------------------------ */
 
   function createApp(React) {
-    var h = React.createElement;
+    var createElement = React.createElement;
+
+    // React ignores an unknown `text` prop, so map it onto children. Every
+    // call site in this app passes label strings that way.
+    var h = function (type, props) {
+      var hasText =
+        props &&
+        typeof props === "object" &&
+        Object.prototype.hasOwnProperty.call(props, "text");
+      if (!hasText) {
+        return createElement.apply(null, arguments);
+      }
+
+      var rest = {};
+      var text = props.text;
+      for (var key in props) {
+        if (Object.prototype.hasOwnProperty.call(props, key) && key !== "text") {
+          rest[key] = props[key];
+        }
+      }
+
+      var kids = Array.prototype.slice.call(arguments, 2);
+      if (kids.length) return createElement.apply(null, [type, rest].concat(kids));
+      if (text === undefined || text === null) return createElement(type, rest);
+      return createElement(type, rest, text);
+    };
     var useState = React.useState;
     var useEffect = React.useEffect;
     var useRef = React.useRef;
