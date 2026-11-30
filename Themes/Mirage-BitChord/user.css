@@ -45,7 +45,7 @@
 
 .Root__top-container {
   grid-template-columns: var(--mb-rail-w) minmax(0, 1fr) 0 !important;
-  grid-template-rows: 0 40px minmax(0, 1fr) 76px !important;
+  grid-template-rows: 0 28px minmax(0, 1fr) 76px !important;
   gap: 0 !important;
   padding: 0 !important;
   background-color: var(--mb-main) !important;
@@ -64,14 +64,15 @@
 /* ---------- Top strip ---------- */
 
 .Root__globalNav {
-  height: 40px !important;
-  min-height: 40px !important;
+  height: 28px !important;
+  min-height: 28px !important;
   padding: 0 12px !important;
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
   display: flex !important;
   align-items: center !important;
+  -webkit-app-region: drag;
 }
 
 .Root__globalNav .main-globalNav-searchSection,
@@ -173,7 +174,7 @@
    track / controls / utilities, so the grid places them by column. */
 .Root__now-playing-bar .main-nowPlayingBar-nowPlayingBar {
   display: grid !important;
-  grid-template-columns: 212px minmax(0, 1fr) auto !important;
+  grid-template-columns: 168px minmax(0, 1fr) auto !important;
   align-items: center !important;
   width: 100% !important;
   height: 100% !important;
@@ -186,11 +187,11 @@
 .Root__now-playing-bar .main-nowPlayingBar-center {
   grid-column: 1 !important;
   grid-row: 1 !important;
-  width: 212px !important;
-  min-width: 212px !important;
-  max-width: 212px !important;
+  width: 168px !important;
+  min-width: 168px !important;
+  max-width: 168px !important;
   height: 100% !important;
-  flex: 0 0 212px !important;
+  flex: 0 0 168px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: flex-start !important;
@@ -201,7 +202,7 @@
   grid-row: 1 !important;
   width: 100% !important;
   min-width: 0 !important;
-  justify-content: center !important;
+  justify-content: flex-start !important;
 }
 
 .Root__now-playing-bar .main-nowPlayingBar-right {
@@ -293,7 +294,7 @@
   --mb-play-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M8 5.5v13l11-6.5z' fill='black'/></svg>");
 }
 
-.Root__now-playing-bar button[data-testid="control-button-playpause"][aria-label="Pause"]::after,
+.Root__now-playing-bar button[data-testid="control-button-playpause"][aria-label*="Pause"]::after,
 .Root__now-playing-bar button[data-testid="control-button-playpause"].is-playing::after {
   --mb-play-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M7 5h3.6v14H7zM13.4 5H17v14h-3.6z' fill='black'/></svg>");
 }
@@ -319,11 +320,27 @@
 .Root__now-playing-bar .main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] {
   display: flex !important;
   align-items: center !important;
-  justify-content: center !important;
+  justify-content: flex-start !important;
   gap: 10px !important;
-  width: 100% !important;
-  min-width: 0 !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+  padding: 4px 10px 4px 5px !important;
+  border-radius: 10px !important;
+  background: rgba(255, 255, 255, 0.055) !important;
   cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+
+/* BitChord keeps the like and add actions in the right cluster; any stock
+   control that would duplicate them inside the track chip stays hidden. */
+.Root__now-playing-bar .main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] [role="switch"],
+.Root__now-playing-bar .main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] .KMxCDV77Kb3sbuKtkwpw,
+.Root__now-playing-bar .main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] [aria-label="Add to playlist"] {
+  display: none !important;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-left [data-testid="now-playing-widget-v2"]:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
 }
 
 .Root__now-playing-bar .main-nowPlayingBar-left .ls-pill,
@@ -381,6 +398,8 @@
 
 /* -- Integrated progress line -- */
 
+/* The stock track stays in the DOM for scrubbing primitives but never
+   paints: .mb-progress is the only visible bar. */
 .Root__now-playing-bar .playback-bar {
   position: absolute !important;
   left: 10px !important;
@@ -392,6 +411,8 @@
   padding: 0 !important;
   margin: 0 !important;
   overflow: visible !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .Root__now-playing-bar .playback-bar__progress-time-elapsed,
@@ -426,18 +447,18 @@
    the pointer for scrubbing. */
 .mb-progress {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 0;
+  left: 16px;
+  right: 16px;
+  bottom: 4px;
   z-index: 3;
   height: 2px;
-  border-radius: 2px;
+  border-radius: 999px;
   overflow: hidden;
   pointer-events: auto;
   cursor: pointer;
   touch-action: none;
-  background: rgba(255, 255, 255, 0.1);
-  transition: height 0.16s ease;
+  background: rgba(255, 255, 255, 0.12);
+  transition: height 0.16s ease, bottom 0.16s ease;
 }
 
 .mb-progress::after {
@@ -450,7 +471,8 @@
 }
 
 .Root__now-playing-bar aside.main-nowPlayingBar-container:hover .mb-progress {
-  height: 4px;
+  height: 3px;
+  bottom: 3.5px;
 }
 
 .Root__now-playing-bar .playback-bar:hover .x-progressBar-progressBarBg,
@@ -808,7 +830,7 @@ body,
   overflow-x: hidden;
   /* Bottom pad clears the floating pill so the last shelf row
      can scroll fully into view. */
-  padding: 26px 36px 104px;
+  padding: 6px 36px 104px;
   box-sizing: border-box;
 }
 
@@ -868,7 +890,7 @@ body,
   display: grid;
   grid-auto-flow: column;
   grid-template-rows: repeat(4, 54px);
-  grid-auto-columns: 300px;
+  grid-auto-columns: clamp(236px, calc((100% - 76px) / 4.18), 310px);
   gap: 4px 20px;
   overflow-x: auto;
   overflow-y: hidden;
@@ -1344,6 +1366,7 @@ body,
   width: 320px;
   height: 320px;
   border-radius: 14px;
+  overflow: hidden;
   background-color: #202024;
   background-size: cover;
   background-position: center;
@@ -1490,7 +1513,7 @@ body,
 .mb-sheet-lyrics {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
   max-height: 64vh;
   overflow-y: auto;
   padding: 30px 8px;
@@ -1499,11 +1522,11 @@ body,
 }
 
 .mb-lyric-line {
-  font-size: 22px;
+  font-size: clamp(24px, 2.1vw, 30px);
   font-weight: 700;
   line-height: 1.28;
   letter-spacing: -0.02em;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.34);
   cursor: pointer;
   transform-origin: left center;
   transition: color 0.3s ease, transform 0.3s var(--mb-spring);
@@ -1693,8 +1716,7 @@ html.mb-sheet-open {
   padding-right: 156px !important;
 }
 
-.mb-sheet-head,
-.mb-sheet .mb-sheet-inner {
+.mb-sheet-head {
   padding-right: 156px;
 }
 
@@ -1997,11 +2019,22 @@ body.mb-has-bg .Root__main-view {
   background-color: transparent !important;
 }
 
-/* The home surface paints the default shell colour; let the background show
-   through it and keep the cards as the only opaque layer. */
+/* Every custom surface and stock surface that paints over the media layer
+   goes transparent so the background reads through the whole shell. */
 body.mb-has-bg .mb-home,
-body.mb-has-bg .mly-host {
+body.mb-has-bg .mb-view,
+body.mb-has-bg .mly-host,
+body.mb-has-bg .main-topBar-background,
+body.mb-has-bg .main-entityHeader-backgroundColor,
+body.mb-has-bg .main-entityHeader-container,
+body.mb-has-bg .main-actionBar-ActionBar,
+body.mb-has-bg .main-actionBar-ActionBarRow {
   background: transparent !important;
+  background-color: transparent !important;
+}
+
+body.mb-has-bg .mb-search {
+  background: linear-gradient(180deg, rgba(16, 16, 18, 0.72) 0%, transparent 100%);
 }
 
 body.mb-has-bg .Root__nav-bar {
@@ -2069,7 +2102,7 @@ body.mb-has-bg .Root__top-container {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 26px 36px 110px;
+  padding: 6px 36px 110px;
   box-sizing: border-box;
   contain: layout style paint;
 }
@@ -2175,7 +2208,21 @@ body.mb-has-bg .Root__top-container {
   color: #ffffff;
 }
 
+/* Result type pills use a hashed Encore class; match the semantic tag id
+   first so a Spotify update cannot resurrect them. */
+.Root__main-view:has(.mb-search) [data-encore-id="tag"],
 .Root__main-view:has(.mb-search) .e-101111-tag {
+  display: none !important;
+}
+
+/* Podcasts, audiobooks and live events are not part of a music client.
+   The href rules catch the grid before theme.js has tagged anything. */
+.Root__main-view:has(.mb-search) a[href*="/podcasts"],
+.Root__main-view:has(.mb-search) a[href*="/audiobooks"],
+.Root__main-view:has(.mb-search) a[href*="/concerts"],
+.Root__main-view:has(.mb-search) a[href*="/genre/0JQ5DAqbMKFOTz"],
+.Root__main-view:has(.mb-search) [data-testid="browse-card"]:has(a[href*="podcast"]),
+.Root__main-view:has(.mb-search) [data-testid="browse-card"]:has(a[href*="audiobook"]) {
   display: none !important;
 }
 
@@ -2187,28 +2234,34 @@ body.mb-has-bg .Root__top-container {
 /* Browse tiles ship as saturated colour blocks with skewed artwork.
    BitChord flattens them onto the same matte card surface used by the
    rest of the shell, keeping the artwork only as a quiet texture. */
+.Root__main-view:has(.mb-search) a[href^="/genre/"],
+.Root__main-view:has(.mb-search) a[href^="/genre/"] > div,
 .mb-genre-tile {
-  background-color: #141414 !important;
+  background-color: #19191c !important;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 10px !important;
   overflow: hidden;
   transition: background-color 0.16s ease, transform 0.24s var(--mb-spring);
 }
 
+.Root__main-view:has(.mb-search) a[href^="/genre/"]:hover,
+.Root__main-view:has(.mb-search) a[href^="/genre/"]:hover > div,
 .mb-genre-tile:hover {
-  background-color: #1c1c1e !important;
+  background-color: #212126 !important;
   transform: translateY(-2px);
 }
 
+.Root__main-view:has(.mb-search) a[href^="/genre/"] img,
 .mb-genre-tile img {
-  opacity: 0.18;
-  filter: grayscale(1) contrast(1.05);
+  opacity: 0.24 !important;
+  filter: grayscale(0.85) contrast(1.05);
   transition: opacity 0.2s ease, filter 0.2s ease;
 }
 
+.Root__main-view:has(.mb-search) a[href^="/genre/"]:hover img,
 .mb-genre-tile:hover img {
-  opacity: 0.3;
-  filter: grayscale(0.6) contrast(1.05);
+  opacity: 0.32 !important;
+  filter: grayscale(0.5) contrast(1.05);
 }
 
 /* ---------- Accent + green kill ---------- */
@@ -2311,4 +2364,17 @@ button[data-encore-id="buttonPrimary"],
 
 .Root__main-view .main-card-cardContainer:hover {
   background-color: #202022 !important;
+}
+
+/* ---------- Encore accent wrappers ---------- */
+
+/* Encore wraps several stock controls in .encore-bright-accent-set, which
+   re-injects #1ed760 through custom properties on artist and playlist
+   pages. Flatten the wrapper onto the theme accent. */
+.encore-bright-accent-set {
+  --background-base: var(--mb-accent) !important;
+  --background-highlight: var(--mb-accent) !important;
+  --background-press: var(--mb-accent) !important;
+  --essential-base: #ffffff !important;
+  --text-base: #ffffff !important;
 }

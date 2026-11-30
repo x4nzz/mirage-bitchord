@@ -7,8 +7,28 @@ synced-lyrics app. One theme, one extension, one custom app.
 Themes/Mirage-BitChord/     matte charcoal theme + cover-sampled tint runtime
 Extensions/mirage-dj.js     AI DJ console (topbar button, Ctrl+J)
 CustomApps/mirage-lyrics/   Apple Music style synced lyrics
+screenshots/                live captures of every view
 install.ps1 / install.sh    installers
 ```
+
+## Screenshots
+
+| Home | Search |
+| --- | --- |
+| ![Home](screenshots/home.jpg) | ![Search](screenshots/search.jpg) |
+
+| Library | Album |
+| --- | --- |
+| ![Library](screenshots/library.jpg) | ![Album](screenshots/album.jpg) |
+
+| Artist | Lyrics |
+| --- | --- |
+| ![Artist](screenshots/artist.jpg) | ![Lyrics](screenshots/lyrics.jpg) |
+
+| Now playing | Settings | Queue |
+| --- | --- | --- |
+| ![Now playing](screenshots/now-playing.jpg) | ![Settings](screenshots/settings.jpg) | ![Queue](screenshots/queue.jpg) |
+
 
 ## What it does
 
@@ -17,9 +37,12 @@ install.ps1 / install.sh    installers
 - Matte charcoal base: `#141414` main view, `#1B1B1E` rails, `1px` white hairlines.
 - Clamped cover-sampled tint. Hue comes from the artwork; saturation and lightness
   are pulled into a narrow band so it never goes neon or muddy.
-- Floating centred glass player pill: `max-width: 780px`, `62px` tall, 16px radius,
-  `blur(28px) saturate(160%)`, 40×40 cover, tabular-nums progress, spring hover/press
-  on play and skip.
+- Floating centred glass player pill: `720×52`, 14px radius,
+  `blur(28px) saturate(160%)`, 1px `rgba(255,255,255,0.11)` hairline, 36×36 cover
+  chip, tabular-nums progress, spring hover/press on play and skip.
+- BitChord home: greeting head, `[E]` badge, shelf rows with `rgba(255,255,255,0.06)`
+  hover, 44×44 cover scrims, 3-bar eq on the playing row, horizontal `Listen again`
+  shelves with edge chevrons and a 5th-card peek.
 - Search rows drop the "Song" / "Playlist" pills; explicit markers stay.
 - Native scrollbars removed, soft bottom fades on the main view and right rail.
 - Right-side Now Playing panel truncates long titles instead of clipping into the
