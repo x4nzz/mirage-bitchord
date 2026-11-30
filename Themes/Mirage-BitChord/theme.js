@@ -14,7 +14,7 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var VERSION = "2.9.1";
+  var VERSION = "2.9.2";
   var ACCENT = "#fa243c";
 
   /* ============================================================
