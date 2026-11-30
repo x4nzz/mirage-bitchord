@@ -213,6 +213,10 @@
     queue: svg('<path d="M4 6h16M4 12h16M4 18h10"/>'),
     play: svg('<path d="M8 5.5 18 12 8 18.5z" fill="currentColor" stroke="none"/>', 16),
     pause: svg('<path d="M9 5v14M15 5v14" stroke-width="2.6"/>', 16),
+    prev: svg('<path d="M18 6v12L9 12z" fill="currentColor" stroke="none"/><path d="M6 6v12"/>', 18),
+    next: svg('<path d="M6 6v12l9-6z" fill="currentColor" stroke="none"/><path d="M18 6v12"/>', 18),
+    shuffle: svg('<path d="M3 7h4l10 10h4"/><path d="M18 4l3 3-3 3"/><path d="M3 17h4l10-10h4"/><path d="M18 14l3 3-3 3"/>', 18),
+    repeat: svg('<path d="M4 12V9a3 3 0 0 1 3-3h13"/><path d="M17 3l3 3-3 3"/><path d="M20 12v3a3 3 0 0 1-3 3H4"/><path d="M7 21l-3-3 3-3"/>', 18),
     close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 18),
     wave: svg('<path d="M3 12h2l2-5 3 12 3-15 3 18 2.5-10H21"/>', 18),
     volume: svg('<path d="M4 10v4h3l4 3.5v-11L7 10z"/><path d="M15 9.5a3.5 3.5 0 0 1 0 5"/>', 16),
@@ -936,6 +940,67 @@
     var lyricWrap = el("div", { class: "mb-sheet-lyrics" });
     var backdrop = el("div", { class: "mb-sheet-backdrop" });
 
+    var fill = el("div", { class: "mb-sheet-fill" });
+    var bar = el("div", { class: "mb-sheet-bar" }, [fill]);
+    bar.addEventListener("click", function (event) {
+      var rect = bar.getBoundingClientRect();
+      if (!rect.width) return;
+      var ratio = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
+      try {
+        Spicetify.Player.seek(Math.round(ratio * (Spicetify.Player.getDuration() || 0)));
+      } catch (err) {
+        /* player not ready */
+      }
+    });
+
+    var timeCur = el("span", { class: "mb-sheet-time", text: "0:00" });
+    var timeDur = el("span", { class: "mb-sheet-time", text: "0:00" });
+
+    var playBtn = el("button", {
+      class: "mb-sheet-play",
+      type: "button",
+      "aria-label": "Play",
+      html: ICONS.play,
+      onclick: function () {
+        try {
+          Spicetify.Player.togglePlay();
+        } catch (err) {
+          /* player not ready */
+        }
+      },
+    });
+
+    function transportBtn(label, icon, action) {
+      return el("button", {
+        class: "mb-sheet-btn",
+        type: "button",
+        "aria-label": label,
+        title: label,
+        html: icon,
+        onclick: function () {
+          try {
+            if (typeof Spicetify.Player[action] === "function") Spicetify.Player[action]();
+          } catch (err) {
+            /* player not ready */
+          }
+        },
+      });
+    }
+
+    var shuffleBtn = transportBtn("Shuffle", ICONS.shuffle, "toggleShuffle");
+    var repeatBtn = transportBtn("Repeat", ICONS.repeat, "toggleRepeat");
+
+    var controls = el("div", { class: "mb-sheet-controls" }, [
+      el("div", { class: "mb-sheet-times" }, [timeCur, bar, timeDur]),
+      el("div", { class: "mb-sheet-transport" }, [
+        shuffleBtn,
+        transportBtn("Previous", ICONS.prev, "back"),
+        playBtn,
+        transportBtn("Next", ICONS.next, "next"),
+        repeatBtn,
+      ]),
+    ]);
+
     var close = el("button", {
       class: "mb-sheet-close",
       type: "button",
@@ -947,7 +1012,7 @@
     });
 
     var inner = el("div", { class: "mb-sheet-inner" }, [
-      el("div", { class: "mb-sheet-left" }, [art, title, artist]),
+      el("div", { class: "mb-sheet-left" }, [art, title, artist, controls]),
       el("div", { class: "mb-sheet-right" }, [lyricWrap]),
     ]);
 
@@ -964,6 +1029,13 @@
       artist: artist,
       lyrics: lyricWrap,
       backdrop: backdrop,
+      controls: controls,
+      fill: fill,
+      timeCur: timeCur,
+      timeDur: timeDur,
+      playBtn: playBtn,
+      shuffleBtn: shuffleBtn,
+      repeatBtn: repeatBtn,
       lines: [],
       active: -1,
       token: 0,
@@ -1187,8 +1259,28 @@
       document.documentElement.style.setProperty("--mb-progress", pct.toFixed(2) + "%");
       document.documentElement.style.setProperty("--mb-progress-time", fmtTime(value));
 
-      if (state.sheet) state.sheet.root.classList.toggle("is-paused", !playing);
-      if (state.sheetOpen) syncSheet();
+      var sheet = state.sheet;
+      if (sheet) {
+        sheet.root.classList.toggle("is-paused", !playing);
+        if (state.sheetOpen) {
+          sheet.fill.style.width = pct.toFixed(2) + "%";
+          sheet.timeCur.textContent = fmtTime(value);
+          sheet.timeDur.textContent = fmtTime(duration);
+          sheet.playBtn.innerHTML = playing ? ICONS.pause : ICONS.play;
+          sheet.playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
+          try {
+            if (typeof Spicetify.Player.getShuffle === "function") {
+              sheet.shuffleBtn.classList.toggle("is-on", Boolean(Spicetify.Player.getShuffle()));
+            }
+            if (typeof Spicetify.Player.getRepeat === "function") {
+              sheet.repeatBtn.classList.toggle("is-on", Spicetify.Player.getRepeat() !== 0);
+            }
+          } catch (err) {
+            /* state getters unavailable in this build */
+          }
+          syncSheet();
+        }
+      }
     } catch (err) {
       /* player not ready */
     }
