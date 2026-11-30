@@ -254,13 +254,36 @@
     return "";
   }
 
-  function firstImage(list) {
+  /* Spotify returns artwork ascending by width (64, 300, 640). Taking
+     index 0 upscales a 64px thumbnail into a 185px card, so pick the
+     smallest source that still covers the target box and fall back to the
+     largest one when nothing is big enough. */
+  var IMAGE_TARGET = 300;
+
+  function firstImage(list, target) {
     if (!list || !list.length) return "";
+    var want = target || IMAGE_TARGET;
+    var best = "";
+    var bestWidth = Infinity;
+    var largest = "";
+    var largestWidth = -1;
+
     for (var i = 0; i < list.length; i++) {
-      var url = normalizeImage(list[i] && list[i].url);
-      if (url) return url;
+      var entry = list[i];
+      var url = normalizeImage(entry && entry.url);
+      if (!url) continue;
+      var width = Number(entry.width) || 0;
+      if (width >= want && width < bestWidth) {
+        best = url;
+        bestWidth = width;
+      }
+      if (width > largestWidth) {
+        largest = url;
+        largestWidth = width;
+      }
     }
-    return "";
+
+    return best || largest;
   }
 
   function artistLine(item) {
@@ -291,6 +314,13 @@
       ),
       image: firstImage(album.images || item.images),
       artist: artistLine(item),
+      /* LibraryAPI reports { milliseconds }, the web player reports ms as a
+         flat number; accept both. */
+      duration: Number(
+        (item.duration && (item.duration.milliseconds || item.duration.ms)) ||
+          item.duration_ms ||
+          0
+      ),
     };
   }
 
@@ -309,18 +339,23 @@
   var state = {
     rail: null,
     home: null,
+    view: null,
     sheet: null,
     queue: null,
     user: null,
     playlists: [],
+    playlistTries: 0,
     sheetOpen: false,
     queueOpen: false,
     routeFrame: 0,
     routeUnlisten: null,
     mainObserver: null,
     searchBar: null,
+    searchFocusTimers: [],
     settings: null,
     background: null,
+    progressCarrier: null,
+    progressStamp: 0,
     lastSecond: -1,
   };
 
@@ -503,6 +538,9 @@
     var rail = el("div", { class: "mb-rail" }, [brand, primary, scroll, footer]);
     host.appendChild(rail);
     state.rail = rail;
+    /* A rebuild is a fresh attempt budget: a rail torn down during a slow
+       boot must not inherit the previous run's exhausted retry count. */
+    state.playlistTries = 0;
 
     fillPlaylists(rail);
     syncRailActive(rail);
@@ -562,7 +600,7 @@
       return;
     }
 
-    var attempt = fillPlaylists.tries || 0;
+    var attempt = state.playlistTries;
     fetchPlaylistList().then(function (items) {
       if (items.length) {
         state.playlists = items;
@@ -570,7 +608,7 @@
         return;
       }
       if (attempt < 6 && target.isConnected) {
-        fillPlaylists.tries = attempt + 1;
+        state.playlistTries = attempt + 1;
         setTimeout(function () {
           if (target.isConnected && !state.playlists.length) fillPlaylists(rail);
         }, 700 + attempt * 350);
@@ -752,7 +790,7 @@
     ]);
   }
 
-  function trackRow(track) {
+  function trackRow(track, options) {
     var art = el("div", { class: "mb-row-art" }, [
       track.image ? el("img", { src: track.image, alt: "", loading: "lazy" }) : null,
       el("span", { class: "mb-row-scrim" }),
@@ -760,7 +798,7 @@
       eqBars(),
     ]);
 
-    return el(
+    var row = el(
       "button",
       {
         class: "mb-row",
@@ -785,6 +823,14 @@
         ]),
       ]
     );
+
+    /* List rows are wide enough for a right-aligned duration; the compact
+       four-up grid is not. */
+    if (options && options.time && track.duration) {
+      row.appendChild(el("span", { class: "mb-row-time", text: fmtTime(track.duration) }));
+    }
+
+    return row;
   }
 
   function syncPlayingRows() {
@@ -938,21 +984,33 @@
        Each mount retries on a bounded backoff and drops itself only when
        the data really never arrives. */
     var seen = {};
-    mountWhenReady(recentMount, fetchRecent, function (tracks) {
-      tracks.forEach(function (track) {
-        if (track && track.uri) seen[track.uri] = true;
+    /* Quick picks excludes whatever Recently Played already shows. Both
+       shelves mounting at once race that shared set, so the picks mount
+       waits for the recent pass to finish populating it. */
+    var recentSeeded = fetchRecent()
+      .then(function (tracks) {
+        tracks.forEach(function (track) {
+          if (track && track.uri) seen[track.uri] = true;
+        });
+      })
+      .catch(function () {
+        /* an empty recent shelf leaves seen untouched */
       });
+
+    mountWhenReady(recentMount, fetchRecent, function (tracks) {
       return compactSection("Recently Played", tracks, "/recently-played");
     }, function () {
       recentMount.remove();
     });
 
-    mountWhenReady(picksMount, function () {
-      return fetchPicks(seen);
-    }, function (tracks) {
-      return compactSection("Quick picks", tracks, "/collection/tracks");
-    }, function () {
-      picksMount.remove();
+    recentSeeded.then(function () {
+      mountWhenReady(picksMount, function () {
+        return fetchPicks(seen);
+      }, function (tracks) {
+        return compactSection("Quick picks", tracks, "/collection/tracks");
+      }, function () {
+        picksMount.remove();
+      });
     });
 
     mountWhenReady(shelfMount, fetchShelves, function (items) {
@@ -1012,7 +1070,37 @@
             addedAt: item.addedAt || "",
           });
         }
+        /* New Releases is sourced from the saved-album list, so the newest
+           save leads. ISO timestamps sort lexicographically. */
+        out.sort(function (a, b) {
+          return String(b.addedAt).localeCompare(String(a.addedAt));
+        });
         if (out.length) albumsCache = out;
+        return out;
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  var likedCache = null;
+
+  function fetchLiked() {
+    if (likedCache) return Promise.resolve(likedCache);
+    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.LibraryAPI;
+    if (!api || typeof api.getTracks !== "function") return Promise.resolve([]);
+    return Promise.resolve(api.getTracks({ limit: 300, offset: 0 }))
+      .then(function (res) {
+        var items = (res && res.items) || [];
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var track = toTrack(items[i]);
+          if (!track || seen[track.uri]) continue;
+          seen[track.uri] = true;
+          out.push(track);
+        }
+        if (out.length) likedCache = out;
         return out;
       })
       .catch(function () {
@@ -1057,12 +1145,23 @@
     return grid;
   }
 
+  /* Liked Songs and other long libraries read top-to-bottom, so they use a
+     plain vertical list instead of the four-up home grid. */
+  function trackList(tracks) {
+    var list = el("div", { class: "mb-track-list" });
+    tracks.forEach(function (track) {
+      list.appendChild(trackRow(track, { time: true }));
+    });
+    return list;
+  }
+
   var VIEW_ROUTES = {
     "/recently-played": { title: "Recently Played", kind: "recent" },
     "/browse/new-releases": { title: "New Releases", kind: "albums" },
     "/library/albums": { title: "Albums", kind: "albums" },
     "/library/artists": { title: "Artists", kind: "artists" },
     "/library/playlists": { title: "Playlists", kind: "playlists" },
+    "/collection/tracks": { title: "Liked Songs", kind: "liked" },
   };
 
   function collectionSpec() {
@@ -1102,11 +1201,22 @@
 
     if (spec.kind === "recent") {
       mountWhenReady(mount, fetchRecent, function (tracks) {
-        var grid = trackGrid(tracks);
+        var list = trackList(tracks);
         syncPlayingRows();
-        return grid;
+        return list;
       }, function () {
         empty("Nothing played yet.");
+      });
+      return;
+    }
+
+    if (spec.kind === "liked") {
+      mountWhenReady(mount, fetchLiked, function (tracks) {
+        var list = trackList(tracks);
+        syncPlayingRows();
+        return list;
+      }, function () {
+        empty("Nothing liked yet.");
       });
       return;
     }
@@ -1164,7 +1274,17 @@
      Lyrics
      ============================================================ */
 
+  var LYRIC_CACHE_LIMIT = 80;
   var lyricCache = new Map();
+  var lyricPending = new Map();
+
+  function rememberLyrics(key, lines) {
+    if (lyricCache.size >= LYRIC_CACHE_LIMIT) {
+      var oldest = lyricCache.keys().next().value;
+      lyricCache.delete(oldest);
+    }
+    lyricCache.set(key, lines);
+  }
 
   function cleanTitle(raw) {
     return (raw || "")
@@ -1203,6 +1323,7 @@
     if (!track) return Promise.resolve([]);
     var key = track.uri;
     if (lyricCache.has(key)) return Promise.resolve(lyricCache.get(key));
+    if (lyricPending.has(key)) return lyricPending.get(key);
 
     var artist = artistLine(track);
     var title = cleanTitle(track.name);
@@ -1212,7 +1333,7 @@
       "&artist_name=" +
       encodeURIComponent(artist);
 
-    return fetch(query)
+    var request = fetch(query)
       .then(function (res) {
         return res.json();
       })
@@ -1222,13 +1343,21 @@
           return item && item.syncedLyrics;
         });
         if (!synced.length) return [];
-        var parsed = parseLrc(synced[0].syncedLyrics);
-        lyricCache.set(key, parsed);
-        return parsed;
+        return parseLrc(synced[0].syncedLyrics);
       })
       .catch(function () {
         return [];
+      })
+      .then(function (parsed) {
+        lyricPending.delete(key);
+        /* A miss is cached too: opening the sheet twice on the same
+           instrumental must not hit lrclib twice. */
+        rememberLyrics(key, parsed);
+        return parsed;
       });
+
+    lyricPending.set(key, request);
+    return request;
   }
 
   /* ============================================================
@@ -1246,7 +1375,7 @@
 
   function trackArt(track) {
     var images = (track && track.album && track.album.images) || (track && track.images) || [];
-    var url = firstImage(images);
+    var url = firstImage(images, 640);
     if (url) return url;
     var meta = (track && track.metadata) || {};
     return normalizeImage(meta.image_url || meta.album_image_url || "");
@@ -1446,9 +1575,18 @@
       node.classList.toggle("is-past", j < next);
     }
     var activeNode = nodes[next];
-    if (activeNode && activeNode.scrollIntoView) {
-      activeNode.scrollIntoView({ block: "center", behavior: "smooth" });
-    }
+    var box = sheet.lyrics;
+    if (!activeNode || !box) return;
+    /* scrollIntoView walks every scrollable ancestor, so it also moves the
+       page behind the sheet. Center the line inside the lyric box only. */
+    var nodeRect = activeNode.getBoundingClientRect();
+    var boxRect = box.getBoundingClientRect();
+    var target = box.scrollTop + (nodeRect.top - boxRect.top) - (box.clientHeight - nodeRect.height) / 2;
+    var max = box.scrollHeight - box.clientHeight;
+    if (target < 0) target = 0;
+    if (target > max) target = max;
+    if (Math.abs(box.scrollTop - target) < 2) return;
+    box.scrollTo({ top: target, behavior: "smooth" });
   }
 
   /* ============================================================
@@ -1586,9 +1724,13 @@
          repainting every frame; the fill itself is a composited scaleX. */
       if (!state.progressStamp || now - state.progressStamp >= 100) {
         state.progressStamp = now;
-        var carrier = document.querySelector(
-          ".Root__now-playing-bar aside.main-nowPlayingBar-container"
-        );
+        var carrier = state.progressCarrier;
+        if (!carrier || !carrier.isConnected) {
+          carrier = document.querySelector(
+            ".Root__now-playing-bar aside.main-nowPlayingBar-container"
+          );
+          state.progressCarrier = carrier;
+        }
         if (carrier) {
           carrier.style.setProperty("--mb-progress-ratio", (pct / 100).toFixed(4));
         }
@@ -1660,6 +1802,10 @@
   }
 
   function findPlayButton(root) {
+    /* Newer builds expose a stable test id; older ones only carry the
+       player-controls wrapper. Try the id first, then fall back. */
+    var direct = root.querySelector('button[data-testid="control-button-playpause"]');
+    if (direct) return direct;
     var buttons = root.querySelectorAll(".player-controls__buttons button");
     for (var i = 0; i < buttons.length; i++) {
       var label = buttons[i].getAttribute("aria-label") || "";
@@ -1758,7 +1904,12 @@
     };
 
     bar.addEventListener("pointerdown", function (event) {
-      bar.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      try {
+        bar.setPointerCapture(event.pointerId);
+      } catch (err) {
+        /* capture unsupported for this pointer */
+      }
       bar.dataset.mbDrag = "1";
       seek(event);
     });
@@ -1801,54 +1952,50 @@
     paintPlayButton();
 
     var extras = bar.querySelector(".main-nowPlayingBar-extraControls");
-    if (extras && !extras.dataset.mbBound) {
-      extras.dataset.mbBound = "1";
+    /* React owns this row and will happily swap its children out on a
+       track change. Key the guard on the cluster itself, not on a latch,
+       so a wiped row is repopulated in the right order. */
+    if (extras && !extras.querySelector(".mb-pill-btn[data-like]")) {
+      var openMore = function () {
+        var menu = Spicetify.Platform && Spicetify.Platform.ContextMenu;
+        var track = currentTrack();
+        if (menu && typeof menu.show === "function" && track) {
+          try {
+            menu.show({ uri: track.uri, trigger: "pill-more" });
+            return;
+          } catch (err) {
+            /* context menu api differs per build */
+          }
+        }
+        toggleQueue(!state.queueOpen);
+      };
+
+      var openVesper = function () {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true })
+        );
+      };
 
       var like = pillButton("Like", ICONS.heart, toggleLike);
       like.setAttribute("data-like", "1");
-      extras.insertBefore(like, extras.firstChild);
 
-      extras.insertBefore(
-        pillButton("More options", ICONS.more, function () {
-          var menu = Spicetify.Platform && Spicetify.Platform.ContextMenu;
-          var track = currentTrack();
-          if (menu && typeof menu.show === "function" && track) {
-            try {
-              menu.show({ uri: track.uri, trigger: "pill-more" });
-              return;
-            } catch (err) {
-              /* context menu api differs per build */
-            }
-          }
-          toggleQueue(!state.queueOpen);
-        }),
-        extras.children[1]
-      );
-
-      extras.insertBefore(
+      var cluster = [
+        like,
+        pillButton("More options", ICONS.more, openMore),
         pillButton("Lyrics", ICONS.lyrics, function () {
           toggleSheet(true);
         }),
-        extras.children[2]
-      );
-
-      extras.insertBefore(
         pillButton("Queue", ICONS.queue, function () {
           toggleQueue(!state.queueOpen);
         }),
-        extras.children[3]
-      );
+        pillButton("Vesper", ICONS.wave, openVesper),
+        volumePopover(),
+      ];
 
-      extras.insertBefore(
-        pillButton("Vesper", ICONS.wave, function () {
-          document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true })
-          );
-        }),
-        extras.children[4]
-      );
-
-      extras.insertBefore(volumePopover(), extras.children[5]);
+      /* Prepend in reverse so the visual order matches the cluster. */
+      for (var c = cluster.length - 1; c >= 0; c--) {
+        extras.insertBefore(cluster[c], extras.firstChild);
+      }
     }
   }
 
@@ -2374,9 +2521,10 @@
      /search takes a few short attempts. Any real user input cancels the
      watchdog immediately. */
   function focusSearchField(field) {
-    var timers = state.searchFocusTimers || [];
-    timers.forEach(clearTimeout);
-    state.searchFocusTimers = timers = [];
+    /* One watchdog at a time: a second arm would clear the first set of
+       timers and then install an identical pair of listeners over it. */
+    if (!field || state.searchFocusTimers.length) return;
+    var timers = state.searchFocusTimers;
 
     var stop = function () {
       timers.forEach(clearTimeout);
@@ -2747,8 +2895,11 @@
     onRoute();
   }
 
+  var bootTries = 0;
+
   function boot() {
     if (!window.Spicetify) {
+      if (bootTries++ > 150) return;
       setTimeout(boot, 200);
       return;
     }
@@ -2788,7 +2939,8 @@
     })();
     window.addEventListener("popstate", scheduleRoute);
 
-    onRoute();
+    /* mountShell already ran the first route pass; running it again here
+       would double every mount on boot. */
     requestAnimationFrame(tick);
 
     document.addEventListener("keydown", function (event) {
@@ -2824,7 +2976,12 @@
         recentCache = null;
         picksCache = null;
         shelfCache = null;
+        albumsCache = null;
+        likedCache = null;
+        lyricCache.clear();
         state.playlists = [];
+        state.playlistTries = 0;
+        state.progressCarrier = null;
         var stale = document.querySelector(".mb-home");
         if (stale) stale.remove();
         state.home = null;

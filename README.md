@@ -21,6 +21,10 @@ install.ps1 / install.sh    installers
 | --- | --- |
 | ![Library](screenshots/library.jpg) | ![Album](screenshots/album.jpg) |
 
+| Liked songs |
+| --- |
+| ![Liked songs](screenshots/liked.jpg) |
+
 | Artist | Lyrics |
 | --- | --- |
 | ![Artist](screenshots/artist.jpg) | ![Lyrics](screenshots/lyrics.jpg) |

@@ -820,8 +820,13 @@ body,
   overflow: hidden;
 }
 
-.Root__main-view:has(.mb-home) .main-view-container {
-  visibility: hidden;
+/* Visibility is inherited but a descendant that re-declares
+   `visibility: visible` still paints, and Encore does exactly that on its
+   entity headline. Flatten the whole stock subtree instead of the
+   container alone. */
+.Root__main-view:has(.mb-home) .main-view-container,
+.Root__main-view:has(.mb-home) .main-view-container * {
+  visibility: hidden !important;
 }
 
 .mb-home-scroll {
@@ -895,6 +900,31 @@ body,
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: 2px;
+}
+
+/* Long collections (Liked Songs, a 300-row library) read as a vertical
+   list, not as a four-up grid that scrolls sideways forever. */
+.mb-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 16px;
+}
+
+.mb-track-list .mb-row {
+  max-width: 100%;
+}
+
+.mb-track-list .mb-row-text {
+  flex: 1 1 auto;
+}
+
+.mb-row-time {
+  margin-left: 12px;
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mb-subtext);
 }
 
 .mb-row {
@@ -2094,8 +2124,9 @@ body.mb-has-bg .Root__top-container {
   overflow: hidden;
 }
 
-.Root__main-view:has(.mb-view) .main-view-container {
-  visibility: hidden;
+.Root__main-view:has(.mb-view) .main-view-container,
+.Root__main-view:has(.mb-view) .main-view-container * {
+  visibility: hidden !important;
 }
 
 .mb-view-scroll {
