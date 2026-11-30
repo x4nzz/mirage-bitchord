@@ -1223,7 +1223,17 @@
       }
 
       config.baseUrl = meta.baseUrl;
-      if (!config.model) config.model = meta.model;
+      /* A different provider means the previous model id belongs to someone
+         else's catalogue; adopt that provider's default until Advanced says
+         otherwise. */
+      if (config.resolvedProvider !== id) {
+        config.resolvedProvider = id;
+        config.model = meta.model;
+        if (modelInput) modelInput.value = meta.model;
+        saveConfig();
+      } else if (!config.model) {
+        config.model = meta.model;
+      }
       syncFields();
       paintDetect(meta.label + " · " + config.model, "ok");
 
@@ -1348,7 +1358,6 @@
 
     syncFields();
     if (config.apiKey) runDetect(false);
-    else paintDetect("No key yet.", "");
   }
 
   function buildPanel() {
@@ -1451,7 +1460,7 @@
       onclick: () => submit(inputEl.value),
     });
 
-    composeEl = el("div", { class: "mbdj-compose" }, [inputEl, sendBtn]);
+          placeholder: "sk-…  ·  sk-ant-…  ·  AIza…  ·  gsk_…  ·  xai-…",
 
     settingsEl = el("div", { class: "mbdj-settings" }, [
       el("div", { class: "mbdj-field" }, [
