@@ -14,7 +14,7 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var VERSION = "2.8.0";
+  var VERSION = "2.9.0";
   var ACCENT = "#fa243c";
 
   /* ============================================================
@@ -208,6 +208,8 @@
     heartFill: svg('<path d="M12 20s-7-4.4-7-9a3.8 3.8 0 0 1 7-2 3.8 3.8 0 0 1 7 2c0 4.6-7 9-7 9z" fill="currentColor"/>'),
     settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M4.6 7.8l1.9 1.1M17.5 15.1l1.9 1.1M4.6 16.2l1.9-1.1M17.5 8.9l1.9-1.1"/>'),
     chevron: svg('<path d="M9 5l7 7-7 7"/>', 16),
+    chevronLeft: svg('<path d="M15 5l-7 7 7 7"/>', 16),
+    star: svg('<path d="M12 4.2l2.3 4.9 5.2.7-3.8 3.6.9 5.2-4.6-2.5-4.6 2.5.9-5.2-3.8-3.6 5.2-.7z"/>', 18),
     more: svg('<circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/>', 18),
     lyrics: svg('<path d="M4 6h16v9a3 3 0 0 1-3 3H9l-5 3z"/><path d="M8 10h8M8 13h5"/>'),
     queue: svg('<path d="M4 6h16M4 12h16M4 18h10"/>'),
@@ -280,10 +282,13 @@
   function toTrack(item) {
     if (!item || !item.uri || item.type === "episode") return null;
     var album = item.album || {};
+    var meta = item.metadata || {};
     return {
       uri: item.uri,
       name: item.name || item.title || "",
-      explicit: Boolean(item.explicit),
+      explicit: Boolean(
+        item.explicit || item.isExplicit || meta.is_explicit === "true" || meta.explicit === "true"
+      ),
       image: firstImage(album.images || item.images),
       artist: artistLine(item),
     };
@@ -449,7 +454,7 @@
     var path = currentPath();
     var brand = el("div", { class: "mb-rail-brand" }, [
       el("span", { class: "mb-rail-mark", html: WAVE_MARK }),
-      el("span", { class: "mb-rail-wordmark", text: "Mirage" }),
+      el("span", { class: "mb-rail-wordmark", text: "BitChord" }),
     ]);
 
     var primary = el(
@@ -543,6 +548,15 @@
             return item.path && item.name.toLowerCase() !== "playlist";
           });
         render(state.playlists);
+        /* RootlistAPI answers empty for a beat after boot; keep asking
+           while the rail is still mounted and still showing nothing. */
+        var tries = fillPlaylists.tries || 0;
+        if (!state.playlists.length && tries < 6 && target.isConnected) {
+          fillPlaylists.tries = tries + 1;
+          setTimeout(function () {
+            if (target.isConnected && !state.playlists.length) fillPlaylists(rail);
+          }, 1200);
+        }
       })
       .catch(function () {
         render([]);
@@ -671,10 +685,20 @@
      Home view
      ============================================================ */
 
+  function eqBars() {
+    return el("span", { class: "mb-eq", "aria-hidden": "true" }, [
+      el("i"),
+      el("i"),
+      el("i"),
+    ]);
+  }
+
   function trackRow(track) {
     var art = el("div", { class: "mb-row-art" }, [
       track.image ? el("img", { src: track.image, alt: "", loading: "lazy" }) : null,
+      el("span", { class: "mb-row-scrim" }),
       el("span", { class: "mb-row-play", html: ICONS.play }),
+      eqBars(),
     ]);
 
     return el(
@@ -682,6 +706,7 @@
       {
         class: "mb-row",
         type: "button",
+        "data-uri": track.uri,
         onclick: function () {
           try {
             Spicetify.Player.playUri(track.uri);
@@ -694,13 +719,22 @@
         art,
         el("div", { class: "mb-row-text" }, [
           el("div", { class: "mb-row-title" }, [
-            el("span", { text: track.name }),
+            el("span", { class: "mb-row-name", text: track.name }),
             track.explicit ? el("span", { class: "mb-explicit", text: "E" }) : null,
           ]),
           el("div", { class: "mb-row-sub", text: track.artist }),
         ]),
       ]
     );
+  }
+
+  function syncPlayingRows() {
+    var track = currentTrack();
+    var uri = (track && track.uri) || "";
+    var nodes = document.querySelectorAll(".mb-row[data-uri], .mb-card[data-uri]");
+    Array.prototype.forEach.call(nodes, function (node) {
+      node.classList.toggle("is-playing", Boolean(uri) && node.getAttribute("data-uri") === uri);
+    });
   }
 
   function sectionHead(title, onMore) {
@@ -716,16 +750,55 @@
     ]);
   }
 
+  /* Horizontal rails hide their native scrollbar and expose a pair of
+     floating chevrons that only appear while the row can move in that
+     direction. One helper serves both the 4-up grids and the card shelf. */
+  function attachRailNav(wrap, rail, label, step) {
+    var prev = el("button", {
+      class: "mb-shelf-nav is-prev",
+      type: "button",
+      "aria-label": "Scroll " + label + " back",
+      html: ICONS.chevronLeft || ICONS.chevron,
+      onclick: function () {
+        rail.scrollBy({ left: -(step || 640), behavior: "smooth" });
+      },
+    });
+
+    var next = el("button", {
+      class: "mb-shelf-nav is-next",
+      type: "button",
+      "aria-label": "Scroll " + label,
+      html: ICONS.chevron,
+      onclick: function () {
+        rail.scrollBy({ left: step || 640, behavior: "smooth" });
+      },
+    });
+
+    var sync = function () {
+      var max = rail.scrollWidth - rail.clientWidth - 2;
+      var x = rail.scrollLeft;
+      prev.classList.toggle("is-shown", x > 2);
+      next.classList.toggle("is-shown", x < max);
+    };
+    rail.addEventListener("scroll", sync, { passive: true });
+    requestAnimationFrame(sync);
+    wrap.appendChild(prev);
+    wrap.appendChild(next);
+    return sync;
+  }
+
   function compactSection(title, tracks, morePath) {
     var grid = el("div", { class: "mb-grid4" });
     tracks.forEach(function (track) {
       grid.appendChild(trackRow(track));
     });
+    var rail = el("div", { class: "mb-rail-mask" }, [grid]);
+    var sync = attachRailNav(rail, grid, title, 620);
     return el("section", { class: "mb-section" }, [
       sectionHead(title, function () {
         go(morePath);
       }),
-      grid,
+      rail,
     ]);
   }
 
@@ -733,15 +806,19 @@
     return el(
       "button",
       {
-        class: "mb-card",
+        class: "mb-card" + (item.round ? " is-round" : ""),
         type: "button",
+        "data-path": item.path || "",
         onclick: function () {
           if (item.path) go(item.path);
         },
       },
       [
         el("div", { class: "mb-card-art" }, [
-          item.image ? el("img", { src: item.image, alt: "", loading: "lazy" }) : null,
+          item.image
+            ? el("img", { src: item.image, alt: "", loading: "lazy" })
+            : el("span", { class: "mb-card-initial", text: (item.name || "?").slice(0, 1) }),
+          el("span", { class: "mb-card-scrim" }),
           el("span", { class: "mb-card-play", html: ICONS.play }),
         ]),
         el("div", { class: "mb-card-title", text: item.name }),
@@ -755,18 +832,9 @@
     items.forEach(function (item) {
       shelf.appendChild(shelfCard(item));
     });
-    var wrap = el("div", { class: "mb-shelf-wrap" }, [
-      shelf,
-      el("button", {
-        class: "mb-shelf-next",
-        type: "button",
-        "aria-label": "Scroll " + title,
-        html: ICONS.chevron,
-        onclick: function () {
-          shelf.scrollBy({ left: 620, behavior: "smooth" });
-        },
-      }),
-    ]);
+    var wrap = el("div", { class: "mb-shelf-wrap" });
+    wrap.appendChild(shelf);
+    attachRailNav(wrap, shelf, title, 640);
     return el("section", { class: "mb-section" }, [
       sectionHead(title, function () {
         go(morePath);
@@ -796,8 +864,7 @@
 
     scroll.appendChild(
       el("div", { class: "mb-home-head" }, [
-        el("h1", { class: "mb-home-greeting", text: greeting() }),
-        el("div", { class: "mb-home-sub", text: "Everything you had on repeat, in one place." }),
+        el("h1", { class: "mb-home-greeting", text: "Home" }),
       ])
     );
 
@@ -856,6 +923,222 @@
     } else if (existing) {
       existing.remove();
       state.home = null;
+    }
+  }
+
+  /* ============================================================
+     Library + browse views
+     The stock client leaves several rail destinations blank on 1.3.11
+     (/recently-played, /browse/new-releases, /library/*). These views
+     mount a real BitChord page from the platform APIs so no rail link
+     ever lands on an empty canvas.
+     ============================================================ */
+
+  var albumsCache = null;
+
+  function fetchAlbums() {
+    if (albumsCache) return Promise.resolve(albumsCache);
+    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.LibraryAPI;
+    if (!api || typeof api.getContents !== "function") return Promise.resolve([]);
+    return Promise.resolve(api.getContents({ filters: ["albums"], limit: 100 }))
+      .then(function (res) {
+        var items = (res && res.items) || [];
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          if (!item || !item.uri || seen[item.uri]) continue;
+          seen[item.uri] = true;
+          out.push({
+            uri: item.uri,
+            name: item.name || "",
+            path: uriToPath(item.uri),
+            image: firstImage(item.images),
+            artists: (item.artists || []).filter(function (a) {
+              return a && a.uri && a.name;
+            }),
+            subtitle: (item.artists || [])
+              .map(function (a) {
+                return a && a.name;
+              })
+              .filter(Boolean)
+              .join(", "),
+            addedAt: item.addedAt || "",
+          });
+        }
+        albumsCache = out;
+        return out;
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  function artistsFromAlbums(albums) {
+    var out = [];
+    var seen = {};
+    albums.forEach(function (album) {
+      var list = album.artists || [];
+      list.forEach(function (a) {
+        if (!a || !a.uri || seen[a.uri]) return;
+        seen[a.uri] = true;
+        out.push({
+          uri: a.uri,
+          name: a.name || "",
+          path: uriToPath(a.uri),
+          image: "",
+          round: true,
+          subtitle: "Artist",
+        });
+      });
+    });
+    return out;
+  }
+
+  function cardGrid(items) {
+    var grid = el("div", { class: "mb-card-grid" });
+    items.forEach(function (item) {
+      grid.appendChild(shelfCard(item));
+    });
+    return grid;
+  }
+
+  function trackGrid(tracks) {
+    var grid = el("div", { class: "mb-grid4 is-open" });
+    tracks.forEach(function (track) {
+      grid.appendChild(trackRow(track));
+    });
+    return grid;
+  }
+
+  var VIEW_ROUTES = {
+    "/recently-played": { title: "Recently Played", kind: "recent" },
+    "/browse/new-releases": { title: "New Releases", kind: "albums" },
+    "/library/albums": { title: "Albums", kind: "albums" },
+    "/library/artists": { title: "Artists", kind: "artists" },
+    "/library/playlists": { title: "Playlists", kind: "playlists" },
+  };
+
+  function collectionSpec() {
+    var path = currentPath();
+    if (path === "/genre/made-for-x-hub" || path === "/genre/0JQ5DAt0tbjZptfcdMSKl3") {
+      return { title: "Made For You", kind: "playlists", key: "made-for" };
+    }
+    var spec = VIEW_ROUTES[path];
+    if (!spec) return null;
+    return { title: spec.title, kind: spec.kind, key: path };
+  }
+
+  function buildCollectionView(spec) {
+    var host = document.querySelector(".Root__main-view");
+    if (!host) return;
+    var existing = host.querySelector(".mb-view");
+    if (existing) existing.remove();
+
+    var scroll = el("div", { class: "mb-view-scroll" });
+    var root = el("div", { class: "mb-view", "data-key": spec.key }, [scroll]);
+    host.appendChild(root);
+    state.view = root;
+
+    scroll.appendChild(
+      el("div", { class: "mb-view-head" }, [
+        el("h1", { class: "mb-view-title", text: spec.title }),
+      ])
+    );
+
+    var mount = el("div", { class: "mb-view-body" });
+    scroll.appendChild(mount);
+
+    var empty = function (label) {
+      mount.textContent = "";
+      mount.appendChild(el("div", { class: "mb-empty", text: label }));
+    };
+
+    if (spec.kind === "recent") {
+      fetchRecent()
+        .then(function (tracks) {
+          if (!tracks.length) {
+            empty("Nothing played yet.");
+            return;
+          }
+          mount.appendChild(trackGrid(tracks));
+          syncPlayingRows();
+        })
+        .catch(function () {
+          empty("Nothing played yet.");
+        });
+      return;
+    }
+
+    if (spec.kind === "albums") {
+      fetchAlbums()
+        .then(function (albums) {
+          if (!albums.length) {
+            empty("No albums saved yet.");
+            return;
+          }
+          mount.appendChild(cardGrid(albums));
+        })
+        .catch(function () {
+          empty("No albums saved yet.");
+        });
+      return;
+    }
+
+    if (spec.kind === "artists") {
+      fetchAlbums()
+        .then(function (albums) {
+          var artists = artistsFromAlbums(albums);
+          if (!artists.length) {
+            empty("No artists saved yet.");
+            return;
+          }
+          mount.appendChild(cardGrid(artists));
+        })
+        .catch(function () {
+          empty("No artists saved yet.");
+        });
+      return;
+    }
+
+    fetchShelves()
+      .then(function (items) {
+        if (!items.length) {
+          empty("No playlists yet.");
+          return;
+        }
+        mount.appendChild(cardGrid(items));
+      })
+      .catch(function () {
+        empty("No playlists yet.");
+      });
+  }
+
+  function syncOwnedViews() {
+    var home = document.querySelector(".mb-home");
+    var view = document.querySelector(".mb-view");
+    var spec = collectionSpec();
+
+    if (isHome()) {
+      if (view) view.remove();
+      state.view = null;
+      if (!home) buildHome();
+      return;
+    }
+
+    if (home) {
+      home.remove();
+      state.home = null;
+    }
+
+    if (!spec) {
+      if (view) view.remove();
+      state.view = null;
+      return;
+    }
+
+    if (!view || view.getAttribute("data-key") !== spec.key) {
+      buildCollectionView(spec);
     }
   }
 
@@ -1349,8 +1632,128 @@
       });
   }
 
+  function findPlayButton(root) {
+    var buttons = root.querySelectorAll(".player-controls__buttons button");
+    for (var i = 0; i < buttons.length; i++) {
+      var label = buttons[i].getAttribute("aria-label") || "";
+      if (label === "Play" || label === "Pause") return buttons[i];
+    }
+    return null;
+  }
+
+  /* Spotify draws its play/pause as a filled disc. The pill wants a crisp
+     borderless glyph. The stock button is left intact so React keeps
+     ownership of its children; the class drives a CSS mask instead. */
+  function paintPlayButton() {
+    var root = document.querySelector(".Root__now-playing-bar");
+    if (!root) return null;
+    var btn = findPlayButton(root);
+    if (!btn) return null;
+    var playing = false;
+    try {
+      playing = Spicetify.Player.isPlaying();
+    } catch (err) {
+      playing = btn.getAttribute("aria-label") === "Pause";
+    }
+    btn.classList.add("mb-play-btn");
+    btn.classList.toggle("is-playing", playing);
+    return btn;
+  }
+
+  function volumePopover() {
+    var wrap = el("div", { class: "mb-volume" });
+    var btn = el("button", {
+      class: "mb-pill-btn mb-volume-btn",
+      type: "button",
+      "aria-label": "Volume",
+      title: "Volume",
+      html: ICONS.volume,
+    });
+    var pop = el("div", { class: "mb-volume-pop" });
+    var range = el("input", {
+      class: "mb-volume-range",
+      type: "range",
+      min: "0",
+      max: "1",
+      step: "0.01",
+      "aria-label": "Volume level",
+    });
+
+    var read = function () {
+      try {
+        var v = Spicetify.Player.getVolume();
+        range.value = String(typeof v === "number" ? v : 0.6);
+      } catch (err) {
+        range.value = "0.6";
+      }
+    };
+    read();
+
+    range.addEventListener("input", function () {
+      try {
+        Spicetify.Player.setVolume(Number(range.value));
+      } catch (err) {
+        /* volume api unavailable */
+      }
+    });
+
+    btn.addEventListener("click", function (event) {
+      event.stopPropagation();
+      wrap.classList.toggle("is-open");
+      read();
+    });
+    pop.appendChild(range);
+    wrap.appendChild(btn);
+    wrap.appendChild(pop);
+    return wrap;
+  }
+
+  function wireProgressScrub(pillBox) {
+    var bar = pillBox.querySelector(".mb-progress");
+    if (!bar || bar.dataset.mbScrub) return;
+    bar.dataset.mbScrub = "1";
+
+    var seek = function (event) {
+      var duration = 0;
+      try {
+        duration = Spicetify.Player.getDuration() || 0;
+      } catch (err) {
+        duration = 0;
+      }
+      if (!duration) return;
+      var rect = bar.getBoundingClientRect();
+      var ratio = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
+      try {
+        Spicetify.Player.seek(ratio * duration);
+      } catch (err) {
+        /* seek unavailable */
+      }
+    };
+
+    bar.addEventListener("pointerdown", function (event) {
+      bar.setPointerCapture(event.pointerId);
+      bar.dataset.mbDrag = "1";
+      seek(event);
+    });
+    bar.addEventListener("pointermove", function (event) {
+      if (bar.dataset.mbDrag !== "1") return;
+      seek(event);
+    });
+    bar.addEventListener("pointerup", function (event) {
+      bar.dataset.mbDrag = "0";
+      try {
+        bar.releasePointerCapture(event.pointerId);
+      } catch (err) {
+        /* already released */
+      }
+    });
+  }
+
   function wirePlayer() {
-    var left = document.querySelector(".Root__now-playing-bar .main-nowPlayingBar-left");
+    var bar = document.querySelector(".Root__now-playing-bar");
+    if (!bar) return;
+
+    var left = bar.querySelector(".main-nowPlayingBar-left");
     if (left && !left.dataset.mbBound) {
       left.dataset.mbBound = "1";
       left.addEventListener("click", function (event) {
@@ -1362,12 +1765,15 @@
       });
     }
 
-    var pillBox = document.querySelector(".Root__now-playing-bar aside.main-nowPlayingBar-container");
+    var pillBox = bar.querySelector("aside.main-nowPlayingBar-container");
     if (pillBox && !pillBox.querySelector(".mb-progress")) {
       pillBox.appendChild(el("div", { class: "mb-progress" }));
     }
+    if (pillBox) wireProgressScrub(pillBox);
 
-    var extras = document.querySelector(".Root__now-playing-bar .main-nowPlayingBar-extraControls");
+    paintPlayButton();
+
+    var extras = bar.querySelector(".main-nowPlayingBar-extraControls");
     if (extras && !extras.dataset.mbBound) {
       extras.dataset.mbBound = "1";
 
@@ -1376,27 +1782,46 @@
       extras.insertBefore(like, extras.firstChild);
 
       extras.insertBefore(
+        pillButton("More options", ICONS.more, function () {
+          var menu = Spicetify.Platform && Spicetify.Platform.ContextMenu;
+          var track = currentTrack();
+          if (menu && typeof menu.show === "function" && track) {
+            try {
+              menu.show({ uri: track.uri, trigger: "pill-more" });
+              return;
+            } catch (err) {
+              /* context menu api differs per build */
+            }
+          }
+          toggleQueue(!state.queueOpen);
+        }),
+        extras.children[1]
+      );
+
+      extras.insertBefore(
         pillButton("Lyrics", ICONS.lyrics, function () {
           toggleSheet(true);
         }),
-        extras.children[1]
+        extras.children[2]
       );
 
       extras.insertBefore(
         pillButton("Queue", ICONS.queue, function () {
           toggleQueue(!state.queueOpen);
         }),
-        extras.children[2]
+        extras.children[3]
       );
 
       extras.insertBefore(
-        pillButton("AI DJ", ICONS.wave, function () {
+        pillButton("Vesper", ICONS.wave, function () {
           document.dispatchEvent(
             new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true })
           );
         }),
-        extras.children[3]
+        extras.children[4]
       );
+
+      extras.insertBefore(volumePopover(), extras.children[5]);
     }
   }
 
@@ -1936,6 +2361,18 @@
     var existing = host.querySelector(".mb-search");
     if (existing) {
       state.searchBar = existing;
+      if (!searchQueryFromPath()) {
+        var prior = existing.querySelector(".mb-search-input");
+        if (prior && document.activeElement !== prior) {
+          requestAnimationFrame(function () {
+            try {
+              prior.focus({ preventScroll: true });
+            } catch (err) {
+              /* focus rejected */
+            }
+          });
+        }
+      }
       return;
     }
 
@@ -1978,6 +2415,64 @@
 
     var query = searchQueryFromPath();
     if (query) input.value = query;
+
+    if (!query) {
+      requestAnimationFrame(function () {
+        try {
+          input.focus({ preventScroll: true });
+        } catch (err) {
+          try {
+            input.focus();
+          } catch (err2) {
+            /* focus rejected */
+          }
+        }
+      });
+    }
+  }
+
+  /* The stock browse grid mixes podcasts, audiobooks and book genres into
+     the music categories. BitChord is a music client, so those tiles are
+     dropped instead of being restyled. Runs on route and on the scoped
+     main-view observer; the class write is idempotent. */
+  var SEARCH_BLOAT = {
+    Podcasts: 1,
+    Audiobooks: 1,
+    "Live Events": 1,
+    "Podcast Charts": 1,
+    "Podcast New Releases": 1,
+    "Mystery & Thriller": 1,
+    "Biography & Memoir": 1,
+    "Fiction & Literature": 1,
+    "Self-Help": 1,
+    "Spotify CLASSICS": 0,
+  };
+
+  function filterSearch() {
+    if (currentPath().indexOf("/search") !== 0) return;
+    var host = document.querySelector(".Root__main-view");
+    if (!host) return;
+
+    var links = host.querySelectorAll("a[href]");
+    Array.prototype.forEach.call(links, function (node) {
+      var label = (node.textContent || "").trim();
+      if (SEARCH_BLOAT[label]) {
+        var cell = node.parentElement;
+        if (cell) cell.classList.add("mb-hidden");
+        return;
+      }
+      /* Remaining browse tiles are genre cards; mark the coloured panel so
+         the stylesheet can flatten it to the matte BitChord surface. */
+      if (label && label.length < 24 && node.firstElementChild) {
+        node.firstElementChild.classList.add("mb-genre-tile");
+      }
+    });
+
+    Array.prototype.forEach.call(host.querySelectorAll("section"), function (section) {
+      var head = section.querySelector("h1, h2, h3");
+      var title = head ? (head.textContent || "").trim() : "";
+      if (SEARCH_BLOAT[title]) section.classList.add("mb-hidden");
+    });
   }
 
   /* ---------- Lyrics prefetch ---------- */
@@ -2059,6 +2554,8 @@
   }
 
   function syncPlayButton() {
+    syncPlayingRows();
+    paintPlayButton();
     var sheet = state.sheet;
     if (!sheet || !sheet.playBtn) return;
     var playing = false;
@@ -2077,14 +2574,20 @@
      ============================================================ */
 
   function onRoute() {
-    syncHome();
+    syncOwnedViews();
     ensureSearchBar();
+    filterSearch();
+    /* Encore fills the browse grid after the route callback returns; two
+       delayed passes catch the render without an observer on every node. */
+    clearTimeout(onRoute.filterTimer);
+    onRoute.filterTimer = setTimeout(filterSearch, 600);
     var rail = document.querySelector(".Root__nav-bar");
     if (rail && !rail.querySelector(".mb-rail")) buildRail();
     syncRailActive(state.rail);
     wirePlayer();
     refreshUser();
     watchMainView();
+    syncPlayingRows();
     if ((state.sheetOpen || state.queueOpen) && !isHome()) {
       toggleSheet(false);
       toggleQueue(false);

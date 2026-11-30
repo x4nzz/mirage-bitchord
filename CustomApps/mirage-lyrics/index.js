@@ -922,24 +922,234 @@
       );
     }
 
+    /* ----- Motion cover -------------------------------------------
+       Spotify only exposes a canvas for a minority of releases. Apple
+       Music publishes the same square motion loop for most new albums,
+       so the resolver walks: track canvas -> cached Apple URL -> iTunes
+       search -> Apple album page (read through r.jina.ai, which already
+       returns CORS-open HTML) -> ambient <video> manifest. Anything
+       that fails leaves the still cover in place. */
+
+    var MOTION_PREFIX = "mly:motion:";
+    var MOTION_LIMIT = 120;
+    var MOTION_TTL = 7 * 24 * 60 * 60 * 1000;
+    var motionMemory = new Map();
+    var hlsPromise = null;
+    var motionSupport = null;
+
+    /* This Spotify build ships without the H.264 decoder, so every mp4 /
+       HLS loop fails at the demuxer even when the manifest is healthy.
+       One probe decides whether motion is worth fetching at all. */
+    function supportsMotion() {
+      if (motionSupport !== null) return motionSupport;
+      try {
+        var probe = document.createElement("video");
+        var element = probe.canPlayType('video/mp4; codecs="avc1.42E01E"');
+        var mse =
+          window.MediaSource &&
+          window.MediaSource.isTypeSupported &&
+          window.MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"');
+        motionSupport = Boolean(element) || Boolean(mse);
+      } catch (err) {
+        motionSupport = false;
+      }
+      return motionSupport;
+    }
+
+    function loadHls() {
+      if (window.Hls) return Promise.resolve(window.Hls);
+      if (hlsPromise) return hlsPromise;
+      hlsPromise = new Promise(function (resolve) {
+        var script = document.createElement("script");
+        script.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js";
+        script.async = true;
+        script.onload = function () {
+          resolve(window.Hls || null);
+        };
+        script.onerror = function () {
+          resolve(null);
+        };
+        document.head.appendChild(script);
+      });
+      return hlsPromise;
+    }
+
+    function motionKey(track) {
+      var artist = String(track.artist || "")
+        .split(",")[0]
+        .trim()
+        .toLowerCase();
+      var album = String(track.album || "").trim().toLowerCase();
+      if (!album) return "";
+      return artist + "|" + album;
+    }
+
+    function motionStore(key, entry) {
+      var now = Date.now();
+      var store = window.localStorage;
+      var keys = [];
+      for (var i = 0; i < store.length; i++) {
+        var name = store.key(i);
+        if (!name || name.indexOf(MOTION_PREFIX) !== 0) continue;
+        var stamp = 0;
+        try {
+          stamp = JSON.parse(store.getItem(name)).ts || 0;
+        } catch (err) {
+          stamp = 0;
+        }
+        keys.push({ name: name, ts: stamp });
+      }
+      if (keys.length > MOTION_LIMIT) {
+        keys.sort(function (a, b) {
+          return a.ts - b.ts;
+        });
+        var drop = keys.length - MOTION_LIMIT;
+        for (var d = 0; d < drop; d++) store.removeItem(keys[d].name);
+      }
+      if (entry) {
+        try {
+          store.setItem(MOTION_PREFIX + key, JSON.stringify({ url: entry, ts: now }));
+        } catch (err) {
+          /* quota or private mode */
+        }
+      }
+    }
+
+    function readMotionCache(key) {
+      var hit = motionMemory.get(key);
+      if (hit && Date.now() - hit.ts < MOTION_TTL) return hit.url;
+      var raw = null;
+      try {
+        raw = window.localStorage.getItem(MOTION_PREFIX + key);
+      } catch (err) {
+        raw = null;
+      }
+      if (!raw) return "";
+      try {
+        var parsed = JSON.parse(raw);
+        if (!parsed || !parsed.url || Date.now() - parsed.ts > MOTION_TTL) return "";
+        motionMemory.set(key, parsed);
+        return parsed.url;
+      } catch (err) {
+        return "";
+      }
+    }
+
+    function manifestFromHtml(html) {
+      var at = html.indexOf("ambient-video-player");
+      if (at === -1) at = html.indexOf("ambient-video");
+      if (at === -1) return "";
+      var windowText = html.slice(Math.max(0, at - 400), at + 700);
+      var match = windowText.match(/src="(https:[^"]+\.m3u8[^"]*)"/);
+      if (!match) return "";
+      return match[1].replace(/&amp;/g, "&");
+    }
+
+    function resolveMotion(track) {
+      var key = motionKey(track);
+      if (!key) return Promise.resolve("");
+
+      var cached = readMotionCache(key);
+      if (cached) return Promise.resolve(cached);
+
+      var artist = String(track.artist || "")
+        .split(",")[0]
+        .trim();
+      var query = encodeURIComponent(artist + " " + track.album);
+      var lookup = "https://itunes.apple.com/search?term=" + query + "&entity=album&limit=6";
+
+      return fetch(lookup)
+        .then(function (res) {
+          return res.json();
+        })
+        .then(function (json) {
+          var results = (json && json.results) || [];
+          if (!results.length) return "";
+          var want = String(track.album || "")
+            .trim()
+            .toLowerCase();
+          var pick = null;
+          for (var i = 0; i < results.length; i++) {
+            var name = String(results[i].collectionName || "")
+              .trim()
+              .toLowerCase();
+            if (name === want) {
+              pick = results[i];
+              break;
+            }
+          }
+          if (!pick) pick = results[0];
+          if (!pick || !pick.collectionViewUrl) return "";
+
+          return fetch("https://r.jina.ai/" + pick.collectionViewUrl, {
+            headers: { "x-return-format": "html" },
+          })
+            .then(function (res) {
+              return res.text();
+            })
+            .then(function (html) {
+              var url = manifestFromHtml(html || "");
+              if (url) motionStore(key, url);
+              return url;
+            });
+        })
+        .catch(function () {
+          return "";
+        });
+    }
+
     /* Spotify ships an official looping canvas for a lot of releases. It is
        already in the track metadata, so no request is needed; play it over
        the still cover and pause it whenever the window is hidden. */
     function Cover(props) {
       var track = props.track;
+      var uri = (track && track.uri) || "";
       var ref = useRef(null);
-      var state = useState(false);
-      var ready = state[0];
-      var setReady = state[1];
+      var readyState = useState(false);
+      var ready = readyState[0];
+      var setReady = readyState[1];
+      var motionState = useState("");
+      var motion = motionState[0];
+      var setMotion = motionState[1];
+      var pauseState = useState(false);
+      var paused = pauseState[0];
+      var setPaused = pauseState[1];
 
       useEffect(
         function () {
+          var alive = true;
+          setMotion("");
           setReady(false);
+          if (!track) return;
+          if (track.canvas && supportsMotion()) {
+            setMotion(track.canvas);
+            return;
+          }
+          if (!supportsMotion()) return;
+          resolveMotion(track).then(function (url) {
+            if (!alive || !url) return;
+            setMotion(url);
+          });
+          return function () {
+            alive = false;
+          };
+        },
+        [uri]
+      );
+
+      useEffect(
+        function () {
           var video = ref.current;
           if (!video) return;
+          if (!motion) return;
+          var hls = null;
+          var cancelled = false;
 
+          var play = function () {
+            Promise.resolve(video.play()).catch(function () {});
+          };
           var onReady = function () {
-            setReady(true);
+            if (!cancelled) setReady(true);
           };
           video.addEventListener("canplay", onReady);
 
@@ -951,14 +1161,55 @@
                 /* already paused */
               }
             } else {
-              Promise.resolve(video.play()).catch(function () {});
+              play();
             }
           };
           document.addEventListener("visibilitychange", onVisibility);
 
+          var start = function (Hls) {
+            if (cancelled) return;
+            var nativeHls = video.canPlayType("application/vnd.apple.mpegurl");
+            if (!nativeHls && Hls && Hls.isSupported()) {
+              hls = new Hls({ maxBufferLength: 10, enableWorker: true });
+              hls.on(Hls.Events.ERROR, function (event, data) {
+                if (data && data.fatal && hls) {
+                  hls.destroy();
+                  hls = null;
+                }
+              });
+              hls.loadSource(motion);
+              hls.attachMedia(video);
+            } else {
+              video.src = motion;
+              video.load();
+              play();
+            }
+          };
+
+          var width = 0;
+          try {
+            width = window.innerWidth || 0;
+          } catch (err) {
+            width = 0;
+          }
+          if (width > 0 && width < 640) {
+            /* small window, keep the still cover */
+          } else {
+            loadHls().then(start);
+          }
+
           return function () {
+            cancelled = true;
             video.removeEventListener("canplay", onReady);
             document.removeEventListener("visibilitychange", onVisibility);
+            if (hls) {
+              try {
+                hls.destroy();
+              } catch (err) {
+                /* already torn down */
+              }
+              hls = null;
+            }
             try {
               video.pause();
               video.removeAttribute("src");
@@ -968,22 +1219,51 @@
             }
           };
         },
-        [track && track.uri]
+        [motion]
       );
+
+      useEffect(function () {
+        var sync = function () {
+          var playing = true;
+          try {
+            playing = Spicetify.Player.isPlaying();
+          } catch (err) {
+            playing = true;
+          }
+          setPaused(!playing);
+        };
+        sync();
+        try {
+          Spicetify.Player.addEventListener("onplaypause", sync);
+        } catch (err) {
+          /* event bus unavailable */
+        }
+        return function () {
+          try {
+            Spicetify.Player.removeEventListener("onplaypause", sync);
+          } catch (err) {
+            /* already gone */
+          }
+        };
+      }, []);
 
       if (!track) return h("div", { className: "mly-cover mly-cover-empty" });
       if (!track.image) return h("div", { className: "mly-cover mly-cover-empty" });
 
       return h(
         "div",
-        { className: "mly-cover" + (track.canvas ? " mly-cover-motion" : "") },
+        {
+          className:
+            "mly-cover" +
+            (motion ? " mly-cover-motion" : "") +
+            (paused ? " mly-cover-paused" : ""),
+        },
         h("img", { className: "mly-cover-img", src: track.image, alt: "" }),
-        track.canvas
+        motion
           ? h("video", {
-              key: track.uri,
+              key: uri + "|" + motion,
               ref: ref,
               className: "mly-cover-video" + (ready ? " mly-cover-video-in" : ""),
-              src: track.canvas,
               autoPlay: true,
               loop: true,
               muted: true,
@@ -1280,7 +1560,7 @@
             },
           })
         ),
-        h("span", { className: "mly-wordmark", text: "MIRAGE" })
+        h("span", { className: "mly-wordmark", text: "BITCHORD" })
       );
     }
 
@@ -1648,6 +1928,12 @@
     flex-shrink: 0;
     box-shadow: 0 8px 24px rgba(0,0,0,0.4);
     background: rgba(255,255,255,0.06);
+    transform: scale(1);
+    transition: transform 320ms cubic-bezier(0.22,1,0.36,1), box-shadow 320ms ease;
+  }
+  .mly-cover-paused {
+    transform: scale(0.92);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.32);
   }
   .mly-cover-img,
   .mly-cover-video {
@@ -1734,7 +2020,26 @@
 
   .mly-body { position: relative; flex: 1; min-height: 0; }
 
-  .mly-scroll { position: absolute; inset: 0; overflow: hidden; contain: layout style paint; }
+  .mly-scroll {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    contain: layout style paint;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 11%,
+      #000 87%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 11%,
+      #000 87%,
+      transparent 100%
+    );
+  }
   .mly-lines {
     position: relative;
     padding: 40vh 34px 46vh;
@@ -1745,22 +2050,24 @@
   .mly-line {
     max-width: 880px;
     margin: 0 auto;
-    padding: 9px 6px;
-    font-size: clamp(20px, 2.4vw, 30px);
-    font-weight: 620;
-    line-height: 1.34;
-    letter-spacing: -0.02em;
-    color: #fff;
+    padding: 11px 6px;
+    font-size: clamp(22px, 2.6vw, 30px);
+    font-weight: 700;
+    line-height: 1.36;
+    letter-spacing: -0.022em;
+    color: rgba(255,255,255,0.34);
     transform-origin: left center;
-    transition: opacity 420ms ease, transform 520ms cubic-bezier(0.22,1,0.36,1);
+    transition: opacity 420ms ease, color 420ms ease,
+      transform 520ms cubic-bezier(0.22,1,0.36,1);
     cursor: default;
     white-space: pre-wrap;
     overflow-wrap: break-word;
   }
   .mly-line.mly-synced { cursor: pointer; }
-  .mly-line.mly-synced:hover { opacity: 0.92; }
+  .mly-line.mly-synced:hover { color: rgba(255,255,255,0.7); }
   .mly-line.mly-active {
-    font-weight: 680;
+    color: #ffffff;
+    transform: translateY(-2px);
     text-shadow: 0 2px 24px rgba(0,0,0,0.35);
   }
   .mly-line-text { display: inline; }
@@ -1857,14 +2164,14 @@
   .mly-pbtn:active { transform: scale(0.94); }
   .mly-pbtn.is-on { color: #fff; background: rgba(255,255,255,0.14); }
   .mly-pbtn-play {
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
     font-size: 12px;
     color: #fff;
-    background: rgba(255,255,255,0.14);
-    border: 1px solid rgba(255,255,255,0.18);
+    background: transparent;
+    border: 0;
   }
-  .mly-pbtn-play:hover { background: rgba(255,255,255,0.2); }
+  .mly-pbtn-play:hover { background: rgba(255,255,255,0.12); }
   .mly-pbar-spacer { flex: 1; }
   .mly-pbar-volume { display: flex; align-items: center; gap: 8px; }
   .mly-pbar-volicon { font-size: 11px; opacity: 0.7; }

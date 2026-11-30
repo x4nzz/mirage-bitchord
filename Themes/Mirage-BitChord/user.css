@@ -18,8 +18,8 @@
   --mb-muted: #7a7a82;
   --mb-accent: var(--mirage-accent, #fa243c);
   --mirage-accent: #fa243c;
-  --mb-pill-w: 740px;
-  --mb-pill-h: 56px;
+  --mb-pill-w: 720px;
+  --mb-pill-h: 52px;
   --mb-rail-w: 232px;
   --mb-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --mb-cover-tint: 20 20 22;
@@ -81,25 +81,31 @@
   display: none !important;
 }
 
-/* Everything in the stock bar goes; back/forward are re-shown below. */
-.Root__globalNav > * > *:not(:has([aria-label="Go back"])):not(:has([aria-label="Go forward"])) {
+/* Everything in the stock bar goes: BitChord keeps a clean 40px strip
+   for window dragging, with no history buttons or overflow menu. */
+.Root__globalNav > * {
   display: none !important;
 }
 
-.Root__globalNav button[aria-label="Go back"],
-.Root__globalNav button[aria-label="Go forward"] {
-  display: inline-flex !important;
-  width: 26px !important;
-  height: 26px !important;
-  color: var(--mb-subtext) !important;
-  opacity: 0.75;
-  transition: opacity 0.15s ease, color 0.15s ease;
+.Root__globalNav {
+  background: transparent !important;
 }
 
-.Root__globalNav button[aria-label="Go back"]:hover,
-.Root__globalNav button[aria-label="Go forward"]:hover {
-  opacity: 1;
-  color: var(--mb-text) !important;
+/* The OS caption buttons sit over the top-right corner; keep the strip
+   behind them fully transparent so no rectangle is drawn there. */
+.body-drag-top,
+.Root__top-bar,
+.Root__top-bar::before,
+.Root__top-bar::after {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* A third-party lyrics extension pins a green Spotify badge to the
+   bottom-left corner; BitChord's rail footer owns that space. */
+#wavelink-source-badge,
+.sc-badge--spotify {
+  display: none !important;
 }
 
 /* ---------- Left rail ---------- */
@@ -139,7 +145,7 @@
   align-items: flex-end !important;
   justify-content: center !important;
   height: 76px !important;
-  padding: 0 0 14px !important;
+  padding: 0 0 6px !important;
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
@@ -154,12 +160,12 @@
   min-height: var(--mb-pill-h) !important;
   margin: 0 auto !important;
   padding: 0 10px !important;
-  border-radius: 16px !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  background: rgba(34, 34, 38, 0.82) !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  background: rgba(30, 30, 34, 0.82) !important;
   -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
   backdrop-filter: blur(28px) saturate(160%) !important;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55) !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5) !important;
   overflow: visible !important;
 }
 
@@ -255,6 +261,7 @@
 
 .Root__now-playing-bar .main-playButton-PlayButton button,
 .Root__now-playing-bar .main-playButton-PlayButton {
+  position: relative !important;
   width: 32px !important;
   height: 32px !important;
   min-width: 32px !important;
@@ -265,14 +272,37 @@
   color: var(--mb-text) !important;
 }
 
-.Root__now-playing-bar .main-playButton-PlayButton button:hover {
-  background: rgba(255, 255, 255, 0.08) !important;
-  transform: scale(1.04);
+/* The stock control draws a filled white disc. BitChord wants a crisp
+   borderless glyph, so the stock artwork is hidden and a mask paints the
+   play / pause shape from the current text colour. */
+.Root__now-playing-bar .main-playButton-PlayButton button.mb-play-btn > * {
+  visibility: hidden !important;
 }
 
-.Root__now-playing-bar .main-playButton-PlayButton svg {
-  width: 22px !important;
-  height: 22px !important;
+.Root__now-playing-bar .main-playButton-PlayButton button.mb-play-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 21px;
+  height: 21px;
+  background-color: currentColor;
+  -webkit-mask: var(--mb-play-mask) center / contain no-repeat;
+  mask: var(--mb-play-mask) center / contain no-repeat;
+  --mb-play-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M8 5.5v13l11-6.5z' fill='black'/></svg>");
+}
+
+.Root__now-playing-bar .main-playButton-PlayButton button.mb-play-btn.is-playing::after {
+  --mb-play-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M7 5h3.6v14H7zM13.4 5H17v14h-3.6z' fill='black'/></svg>");
+}
+
+.Root__now-playing-bar .main-playButton-PlayButton button:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  transform: scale(1.05);
+}
+
+.Root__now-playing-bar .main-playButton-PlayButton button:active {
+  transform: scale(0.88);
 }
 
 /* Active shuffle / repeat pick up the accent. */
@@ -304,11 +334,11 @@
 .Root__now-playing-bar .cover-art,
 .Root__now-playing-bar .cover-art img,
 .Root__now-playing-bar .main-image-image {
-  width: 38px !important;
-  height: 38px !important;
-  min-width: 38px !important;
-  max-width: 38px !important;
-  max-height: 38px !important;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  max-width: 36px !important;
+  max-height: 36px !important;
   border-radius: 6px !important;
   object-fit: cover !important;
 }
@@ -389,28 +419,31 @@
 }
 
 /* Interpolated overlay drawn from --mb-progress (set by the rAF loop).
-   It sits exactly over Spotify's track so seeking still works underneath. */
+   Inset from the pill corners so the fill never bulges around the radius;
+   it sits above Spotify's own track and takes the pointer for scrubbing. */
 .mb-progress {
   position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 6px;
-  z-index: 2;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  z-index: 3;
   height: 2px;
-  border-radius: inherit;
-  pointer-events: none;
+  border-radius: 2px;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
   background: linear-gradient(
     to right,
     var(--mb-accent) 0,
     var(--mb-accent) var(--mb-progress, 0%),
-    rgba(255, 255, 255, 0.12) var(--mb-progress, 0%),
-    rgba(255, 255, 255, 0.12) 100%
+    rgba(255, 255, 255, 0.1) var(--mb-progress, 0%),
+    rgba(255, 255, 255, 0.1) 100%
   );
   transition: height 0.16s ease, background 0.16s ease;
 }
 
 .Root__now-playing-bar aside.main-nowPlayingBar-container:hover .mb-progress {
-  height: 3px;
+  height: 4px;
 }
 
 .Root__now-playing-bar .playback-bar:hover .x-progressBar-progressBarBg,
@@ -658,7 +691,10 @@ body,
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 2px 0 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
 }
 
 .mb-rail-group {
@@ -691,6 +727,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex: 0 0 auto;
   margin-top: 4px;
   padding: 9px 6px 2px;
   border-top: 1px solid var(--mb-hairline);
@@ -764,7 +801,7 @@ body,
   overflow-x: hidden;
   /* Bottom pad clears the floating pill so the last shelf row
      can scroll fully into view. */
-  padding: 26px 36px 108px;
+  padding: 26px 36px 104px;
   box-sizing: border-box;
 }
 
@@ -837,9 +874,9 @@ body,
   gap: 10px;
   width: 100%;
   height: 54px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -847,7 +884,7 @@ body,
 }
 
 .mb-row:hover {
-  background-color: rgba(255, 255, 255, 0.055);
+  background-color: rgba(255, 255, 255, 0.06);
 }
 
 .mb-row-art {
@@ -867,6 +904,26 @@ body,
   object-fit: cover;
 }
 
+/* The row thumbnail carries its own scrim so the play glyph and the
+   equalizer stay legible over bright artwork. */
+.mb-row-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.24) 0,
+    rgba(0, 0, 0, 0.02) 55%,
+    rgba(0, 0, 0, 0.28) 100%
+  );
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.mb-row:hover .mb-row-scrim {
+  opacity: 1;
+}
+
 .mb-row-play {
   position: absolute;
   inset: 0;
@@ -877,10 +934,65 @@ body,
   color: #fff;
   opacity: 0;
   transition: opacity 0.16s ease;
+  z-index: 2;
 }
 
 .mb-row:hover .mb-row-play {
   opacity: 1;
+}
+
+/* Three pillars over the cover while the track is the one playing. */
+.mb-eq {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  padding-bottom: 15px;
+  background: rgba(0, 0, 0, 0.52);
+  z-index: 1;
+}
+
+.mb-row.is-playing .mb-eq {
+  display: flex;
+}
+
+.mb-row.is-playing:hover .mb-eq {
+  display: none;
+}
+
+.mb-eq i {
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--mb-text);
+  transform-origin: bottom;
+  animation: mb-eq 780ms ease-in-out infinite;
+}
+
+.mb-eq i:nth-child(1) {
+  animation-delay: -140ms;
+}
+
+.mb-eq i:nth-child(2) {
+  animation-delay: -420ms;
+}
+
+.mb-eq i:nth-child(3) {
+  animation-delay: -260ms;
+}
+
+@keyframes mb-eq {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
 }
 
 .mb-row-text {
@@ -908,11 +1020,15 @@ body,
 
 .mb-explicit {
   flex: 0 0 auto;
-  padding: 2px 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #d8d8dc;
-  font-size: 8.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #d4d4d8;
+  font-size: 9px;
   font-weight: 700;
   line-height: 1;
 }
@@ -943,6 +1059,41 @@ body,
   overflow-x: auto;
   overflow-y: hidden;
   padding: 2px 2px 6px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mb-shelf::-webkit-scrollbar,
+.mb-grid4::-webkit-scrollbar {
+  display: none;
+}
+
+/* Soft edge fade belongs to the scrolling row, not the wrapper: the
+   chevrons live outside it and must stay fully opaque. */
+.mb-shelf-wrap,
+.mb-rail-mask {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.mb-shelf,
+.mb-grid4 {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(100% - 40px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(100% - 40px),
+    transparent 100%
+  );
+}
+
+.mb-rail-mask {
+  position: relative;
 }
 
 .mb-card {
@@ -963,6 +1114,46 @@ body,
   overflow: hidden;
   background: #202024;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: transform 0.28s var(--mb-spring), box-shadow 0.28s ease;
+}
+
+.mb-card:hover .mb-card-art {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
+}
+
+.mb-card-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.28) 0,
+    rgba(0, 0, 0, 0.02) 40%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.mb-card:hover .mb-card-scrim {
+  opacity: 1;
+}
+
+.mb-card-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 48px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  background: linear-gradient(145deg, #2c2c33, #1a1a1e);
+}
+
+.mb-card.is-round .mb-card-art {
+  border-radius: 50%;
 }
 
 .mb-card-art img {
@@ -1018,26 +1209,55 @@ body,
   text-overflow: ellipsis;
 }
 
-.mb-shelf-next {
+.mb-shelf-nav {
   position: absolute;
-  right: 2px;
   top: 74px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(34, 34, 38, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(28, 28, 32, 0.9);
   color: #fff;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.16s ease;
+  pointer-events: none;
+  transform: scale(0.94);
+  transition: opacity 0.16s ease, transform 0.2s var(--mb-spring),
+    background-color 0.16s ease;
+  z-index: 2;
 }
 
-.mb-shelf-wrap:hover .mb-shelf-next {
+.mb-shelf-nav.is-prev {
+  left: -10px;
+}
+
+.mb-shelf-nav.is-next {
+  right: -10px;
+}
+
+.mb-shelf-nav.is-shown {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Chevrons only surface while the pointer is inside the rail, and only
+   when there is somewhere to go in that direction. */
+.mb-shelf-wrap:hover .mb-shelf-nav.is-shown,
+.mb-rail-mask:hover .mb-shelf-nav.is-shown {
   opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+.mb-shelf-nav:hover {
+  background: rgba(44, 44, 50, 0.96);
+}
+
+.mb-shelf-nav:active {
+  transform: scale(0.9);
 }
 
 /* ---------- Now playing sheet ---------- */
@@ -1230,12 +1450,12 @@ body,
 .mb-sheet-play {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: 44px;
+  height: 44px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
+  background: transparent;
   color: #fff;
   cursor: pointer;
   transition: transform 0.18s var(--mb-spring), background 0.18s ease;
@@ -1243,12 +1463,16 @@ body,
 
 .mb-sheet-play:hover {
   transform: scale(1.06);
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mb-sheet-play:active {
+  transform: scale(0.88);
 }
 
 .mb-sheet-play svg {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
 }
 
 .mb-sheet-right {
@@ -1308,7 +1532,7 @@ body,
   width: 360px;
   max-width: 86vw;
   height: 100%;
-  padding: 22px 16px 18px;
+  padding: 46px 16px 18px;
   box-sizing: border-box;
   background: rgba(24, 24, 27, 0.97);
   border-left: 1px solid var(--mb-hairline);
@@ -1798,4 +2022,286 @@ body.mb-has-bg .Root__top-container {
 
 .Root__main-view:has(.mb-search) .main-view-container__scroll-node {
   padding-top: 58px;
+}
+
+/* ============================================================
+   BitChord parity pass — views, chrome, search, entity pages
+   ============================================================ */
+
+/* ---------- Shared page chrome ---------- */
+
+.mb-home-head,
+.mb-view-head {
+  padding-top: 6px;
+}
+
+.mb-home-greeting,
+.mb-view-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+/* ---------- Library + browse views ---------- */
+
+.mb-view {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background-color: var(--mb-main);
+  overflow: hidden;
+}
+
+.Root__main-view:has(.mb-view) .main-view-container {
+  visibility: hidden;
+}
+
+.mb-view-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 26px 36px 110px;
+  box-sizing: border-box;
+  contain: layout style paint;
+}
+
+.mb-view .mb-grid4 {
+  margin-top: 18px;
+}
+
+.mb-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 24px 16px;
+  margin-top: 20px;
+}
+
+.mb-card-grid .mb-card {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.mb-card-grid .mb-card-art {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+}
+
+.mb-hidden {
+  display: none !important;
+}
+
+/* ---------- Volume popover ---------- */
+
+.mb-volume {
+  position: relative;
+  display: flex !important;
+  align-items: center;
+}
+
+.mb-volume-pop {
+  position: absolute;
+  right: -4px;
+  bottom: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 104px;
+  padding: 8px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(28, 28, 32, 0.96);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+  transition: opacity 0.18s ease, transform 0.22s var(--mb-spring);
+  z-index: 20;
+}
+
+.mb-volume.is-open .mb-volume-pop {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+.mb-volume-range {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 4px;
+  height: 84px;
+  accent-color: var(--mb-accent);
+  cursor: pointer;
+}
+
+/* ---------- Top strip + stock pages ---------- */
+
+.main-topBar-background {
+  background-color: var(--mb-main) !important;
+  background-image: none !important;
+}
+
+.main-topBar-container {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.Root__main-view .main-topBar-topbarContentRight {
+  padding-right: 156px;
+}
+
+/* Stock search affordances are replaced by .mb-search. */
+.main-topBar-searchBar,
+.Root__main-view .main-searchBar {
+  display: none !important;
+}
+
+/* ---------- Search ---------- */
+
+.Root__main-view:has(.mb-search) .main-shelf-title {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.Root__main-view:has(.mb-search) .e-101111-tag {
+  display: none !important;
+}
+
+.Root__main-view:has(.mb-search) .main-shelf-shelfGrid > * > a,
+.Root__main-view:has(.mb-search) .main-card-card {
+  border-radius: 10px;
+}
+
+/* Browse tiles ship as saturated colour blocks with skewed artwork.
+   BitChord flattens them onto the same matte card surface used by the
+   rest of the shell, keeping the artwork only as a quiet texture. */
+.mb-genre-tile {
+  background-color: #141414 !important;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px !important;
+  overflow: hidden;
+  transition: background-color 0.16s ease, transform 0.24s var(--mb-spring);
+}
+
+.mb-genre-tile:hover {
+  background-color: #1c1c1e !important;
+  transform: translateY(-2px);
+}
+
+.mb-genre-tile img {
+  opacity: 0.18;
+  filter: grayscale(1) contrast(1.05);
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.mb-genre-tile:hover img {
+  opacity: 0.3;
+  filter: grayscale(0.6) contrast(1.05);
+}
+
+/* ---------- Accent + green kill ---------- */
+
+:root {
+  --spice-button: var(--mb-accent);
+  --spice-button-active: var(--mb-accent);
+  --spice-highlight: var(--mb-accent);
+  --background-bright-accent: var(--mb-accent);
+  --background-tinted-base: #141414;
+  --background-tinted-highlight: #1a1a1c;
+  --background-tinted-press: #101010;
+  --essential-bright-accent: var(--mb-accent);
+  --text-bright-accent: var(--mb-accent);
+  --text-sub-bright: var(--mb-accent);
+}
+
+/* Encore's primary buttons and progress fills are the loudest green
+   carriers on stock pages. Route every one through the theme accent. */
+button[data-encore-id="buttonPrimary"],
+[data-encore-id="buttonPrimary"] {
+  background-color: var(--mb-accent) !important;
+  color: #ffffff !important;
+}
+
+[data-encore-id="buttonPrimary"]:hover {
+  background-color: var(--mb-accent) !important;
+  filter: brightness(1.08);
+}
+
+.x-progressBar-fillColor,
+[data-testid="progress-bar-fill"],
+.main-playbackBar-progressFill {
+  background-color: var(--mb-accent) !important;
+}
+
+/* ---------- Entity pages: album / artist / playlist / liked ---------- */
+
+.Root__main-view .main-entityHeader-backgroundColor,
+.Root__main-view .main-entityHeader-container {
+  background-color: var(--mb-main) !important;
+  background-image: none !important;
+}
+
+.Root__main-view .main-entityHeader-container {
+  padding-right: 156px;
+}
+
+.Root__main-view .main-entityHeader-title h1 {
+  font-size: 42px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  color: #ffffff;
+}
+
+.Root__main-view .main-entityHeader-metaData,
+.Root__main-view .main-entityHeader-metaData a {
+  color: var(--mb-subtext) !important;
+}
+
+.Root__main-view .main-actionBar-ActionBar,
+.Root__main-view .main-actionBar-ActionBarRow,
+.Root__main-view .main-actionBar-background {
+  background-color: var(--mb-main) !important;
+  background-image: none !important;
+}
+
+.Root__main-view .main-trackList-trackListHeader {
+  border-bottom: 1px solid var(--mb-hairline) !important;
+}
+
+.Root__main-view .main-trackList-trackListRow {
+  border-radius: 8px;
+  transition: background-color 0.14s ease;
+}
+
+.Root__main-view .main-trackList-trackListRow:hover {
+  background-color: rgba(255, 255, 255, 0.055) !important;
+}
+
+.Root__main-view .main-trackList-rowTitle {
+  color: #ffffff !important;
+  font-weight: 500;
+}
+
+.Root__main-view .main-trackList-rowSubTitle,
+.Root__main-view .main-trackList-rowSectionVariable {
+  color: var(--mb-subtext) !important;
+}
+
+.Root__main-view .main-trackList-playingIcon,
+.Root__main-view .main-trackList-rowPlayPauseButton {
+  color: var(--mb-accent) !important;
+}
+
+.Root__main-view .main-card-cardContainer {
+  background-color: #191919 !important;
+  border-radius: 10px;
+}
+
+.Root__main-view .main-card-cardContainer:hover {
+  background-color: #202022 !important;
 }
