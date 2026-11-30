@@ -773,7 +773,7 @@
   .mbdj-send:active { transform: scale(0.95); }
   .mbdj-send:disabled { opacity: 0.4; cursor: default; transform: none; }
 
-  .mbdj-settings { display: none; padding: 14px 18px 18px; overflow-y: auto; }
+  .mbdj-settings { display: none; flex: 1; min-height: 0; padding: 14px 18px 18px; overflow-y: auto; }
   .mbdj-settings.mbdj-show { display: block; }
   .mbdj-field { margin-bottom: 12px; }
   .mbdj-label { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #8b8b93; margin-bottom: 5px; }
@@ -938,6 +938,7 @@
     settingsEl.classList.add("mbdj-show");
     if (composeEl) composeEl.style.display = "none";
     if (chipsEl) chipsEl.style.display = "none";
+    if (logEl) logEl.style.display = "none";
   }
 
   function closeSettings() {
@@ -945,6 +946,7 @@
     settingsEl.classList.remove("mbdj-show");
     if (composeEl) composeEl.style.display = "";
     if (chipsEl) chipsEl.style.display = "";
+    if (logEl) logEl.style.display = "";
   }
 
   function bindSettings() {

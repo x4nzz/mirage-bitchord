@@ -400,6 +400,7 @@
 /* Drop the "Song" / "Playlist" type pills on search rows; keep the
    explicit-content marker intact. */
 [data-testid="search-tracks-result"] .main-trackList-rowBadges > .main-tag-container:not([aria-label="Explicit"]),
+.main-trackList-rowBadges > .main-tag-container:not([aria-label="Explicit"]),
 .main-trackList-rowBadges .main-tag-container[data-testid="badge-song"],
 .main-trackList-rowBadges .main-tag-container[data-testid="badge-playlist"] {
   display: none !important;
