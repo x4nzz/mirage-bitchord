@@ -1,8 +1,11 @@
 /* ============================================================
    Mirage-BitChord — theme runtime
-   Samples the current cover, clamps the result to a matte range,
-   and exposes it to user.css as `--mb-cover-tint` ("r g b").
-   Never neon, never muddy: saturation and lightness are bounded.
+   Builds the BitChord shell on top of Spotify:
+     - 232px rail with brand, primary nav and grouped library
+     - full Home replacement driven by the platform APIs
+     - fullscreen now-playing + lyrics sheet
+     - cover tint sampling for the ambient backdrop
+     - rAF progress interpolation for the player pill
    ============================================================ */
 
 (function MirageBitChordTheme() {
@@ -11,10 +14,15 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var TINT_VAR = "--mb-cover-tint";
-  var ALPHA_VAR = "--mb-tint-alpha";
-  var CACHE_LIMIT = 64;
+  var VERSION = "2.1.0";
+  var ACCENT = "#fa243c";
 
+  /* ============================================================
+     Cover tint sampling
+     ============================================================ */
+
+  var TINT_VAR = "--mb-cover-tint";
+  var CACHE_LIMIT = 64;
   var tintCache = new Map();
   var sampleToken = 0;
 
@@ -44,7 +52,7 @@
   }
 
   function hslToRgb(h, s, l) {
-    h = ((h % 360) + 360) % 360 / 360;
+    h = (((h % 360) + 360) % 360) / 360;
     if (s === 0) {
       var v = Math.round(l * 255);
       return [v, v, v];
@@ -68,227 +76,1343 @@
     ];
   }
 
-  /* The clamp is the whole personality of the tint: keep the hue the
-     artwork chose, then pull saturation and lightness into a narrow,
-     matte band so nothing ever lands neon or turns to mud. */
+  /* Keep the hue the artwork chose, then pull saturation and lightness
+     into a narrow matte band so nothing lands neon or turns to mud. */
   function matteFromRgb(r, g, b) {
     var hsl = rgbToHsl(r, g, b);
-    var hue = hsl[0];
-    var sat = clamp(hsl[1], 0.18, 0.42);
-    var light = clamp(hsl[2], 0.30, 0.42);
-    var out = hslToRgb(hue, sat, light);
+    var sat = clamp(hsl[1], 0.16, 0.38);
+    var light = clamp(hsl[2], 0.28, 0.4);
+    var out = hslToRgb(hsl[0], sat, light);
     return out[0] + " " + out[1] + " " + out[2];
   }
 
-  function toImageUrl(raw) {
-    if (!raw) return null;
-    if (raw.indexOf("spotify:image:") === 0) {
-      return "https://i.scdn.co/image/" + raw.slice("spotify:image:".length);
-    }
-    if (raw.indexOf("spotify:") === 0) return null;
-    return raw;
-  }
-
-  function currentCoverUrl() {
-    var data = window.Spicetify && Spicetify.Player && Spicetify.Player.data;
-    if (!data || !data.item) return null;
-    var item = data.item;
-    var meta = item.metadata || {};
-    return (
-      toImageUrl(meta.image_url) ||
-      toImageUrl(meta.image_large_url) ||
-      toImageUrl(item.album && item.album.images && item.album.images[0] && item.album.images[0].url) ||
-      null
-    );
-  }
-
-  /* Dominant hue by weighted histogram. Saturated pixels vote louder;
-     near-greyscale pixels still count, just quietly. */
   function sampleImage(url) {
-    return new Promise(function (resolve) {
+    return new Promise(function (resolve, reject) {
       var img = new Image();
       img.crossOrigin = "anonymous";
       img.decoding = "async";
-      img.referrerPolicy = "no-referrer";
-
       img.onload = function () {
         try {
-          var size = 32;
+          var size = 24;
           var canvas = document.createElement("canvas");
           canvas.width = size;
           canvas.height = size;
           var ctx = canvas.getContext("2d", { willReadFrequently: true });
-          if (!ctx) return resolve(null);
           ctx.drawImage(img, 0, 0, size, size);
           var data = ctx.getImageData(0, 0, size, size).data;
-
-          var buckets = new Array(24).fill(0);
-          var sums = new Array(24);
-          for (var i = 0; i < 24; i++) sums[i] = [0, 0, 0, 0];
-
-          for (var p = 0; p < data.length; p += 4) {
-            if (data[p + 3] < 200) continue;
-            var r = data[p];
-            var g = data[p + 1];
-            var b = data[p + 2];
-            var hsl = rgbToHsl(r, g, b);
-            if (hsl[2] < 0.04 || hsl[2] > 0.96) continue;
-            var bucket = Math.floor(hsl[0] / 15) % 24;
-            var weight = 0.15 + hsl[1] * (1 - Math.abs(hsl[2] - 0.5) * 1.2);
-            buckets[bucket] += weight;
-            sums[bucket][0] += r * weight;
-            sums[bucket][1] += g * weight;
-            sums[bucket][2] += b * weight;
-            sums[bucket][3] += weight;
+          var r = 0;
+          var g = 0;
+          var b = 0;
+          var n = 0;
+          for (var i = 0; i < data.length; i += 4) {
+            var a = data[i + 3];
+            if (a < 128) continue;
+            r += data[i];
+            g += data[i + 1];
+            b += data[i + 2];
+            n += 1;
           }
-
-          var best = -1;
-          var bestWeight = 0;
-          for (var k = 0; k < buckets.length; k++) {
-            if (buckets[k] > bestWeight) {
-              bestWeight = buckets[k];
-              best = k;
-            }
-          }
-
-          if (best < 0 || sums[best][3] === 0) return resolve(null);
-          var sum = sums[best];
-          resolve(
-            matteFromRgb(
-              Math.round(sum[0] / sum[3]),
-              Math.round(sum[1] / sum[3]),
-              Math.round(sum[2] / sum[3])
-            )
-          );
+          if (!n) throw new Error("empty sample");
+          resolve(matteFromRgb(Math.round(r / n), Math.round(g / n), Math.round(b / n)));
         } catch (err) {
-          resolve(null);
+          reject(err);
         }
       };
-
       img.onerror = function () {
-        resolve(null);
+        reject(new Error("image load failed"));
       };
-
       img.src = url;
     });
   }
 
-  function colorExtractorFallback(uri) {
-    if (!window.Spicetify || typeof Spicetify.colorExtractor !== "function") {
-      return Promise.resolve(null);
+  function applyTint(url) {
+    if (!url) return;
+    if (tintCache.has(url)) {
+      document.documentElement.style.setProperty(TINT_VAR, tintCache.get(url));
+      return;
     }
-    return Promise.resolve(Spicetify.colorExtractor(uri))
-      .then(function (palette) {
-        if (!palette) return null;
-        var pick =
-          palette.VIBRANT ||
-          palette.DARK_VIBRANT ||
-          palette.LIGHT_VIBRANT ||
-          palette.MUTED ||
-          null;
-        var hex = pick && (pick.hex || pick);
-        if (!hex || typeof hex !== "string") return null;
-        var clean = hex.replace("#", "");
-        if (clean.length !== 6) return null;
-        return matteFromRgb(
-          parseInt(clean.slice(0, 2), 16),
-          parseInt(clean.slice(2, 4), 16),
-          parseInt(clean.slice(4, 6), 16)
-        );
+    var token = ++sampleToken;
+    sampleImage(url)
+      .then(function (tint) {
+        if (token !== sampleToken) return;
+        if (tintCache.size >= CACHE_LIMIT) {
+          var oldest = tintCache.keys().next().value;
+          tintCache.delete(oldest);
+        }
+        tintCache.set(url, tint);
+        document.documentElement.style.setProperty(TINT_VAR, tint);
       })
       .catch(function () {
-        return null;
+        /* unreadable artwork: keep the previous tint */
       });
   }
 
-  function cacheTint(url, tint) {
-    if (tintCache.size >= CACHE_LIMIT) {
-      var oldest = tintCache.keys().next();
-      if (!oldest.done) tintCache.delete(oldest.value);
+  /* ============================================================
+     DOM helpers
+     ============================================================ */
+
+  function el(tag, attrs, kids) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      for (var key in attrs) {
+        if (!Object.prototype.hasOwnProperty.call(attrs, key)) continue;
+        var value = attrs[key];
+        if (value === null || value === undefined || value === false) continue;
+        if (key === "class") node.className = value;
+        else if (key === "text") node.textContent = value;
+        else if (key === "html") node.innerHTML = value;
+        else if (key.indexOf("on") === 0 && typeof value === "function") {
+          node.addEventListener(key.slice(2), value);
+        } else if (key === "style" && typeof value === "object") {
+          for (var prop in value) node.style.setProperty(prop, value[prop]);
+        } else {
+          node.setAttribute(key, value === true ? "" : value);
+        }
+      }
     }
-    tintCache.set(url, tint);
+    if (kids) {
+      for (var i = 0; i < kids.length; i++) {
+        var kid = kids[i];
+        if (kid === null || kid === undefined || kid === false) continue;
+        node.appendChild(typeof kid === "string" ? document.createTextNode(kid) : kid);
+      }
+    }
+    return node;
   }
 
-  function applyTint(tint) {
-    if (!tint) return;
-    document.documentElement.style.setProperty(TINT_VAR, tint);
-    document.documentElement.style.setProperty(ALPHA_VAR, "0.16");
+  function svg(paths, size) {
+    var s = size || 18;
+    return (
+      '<svg viewBox="0 0 24 24" width="' +
+      s +
+      '" height="' +
+      s +
+      '" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      paths +
+      "</svg>"
+    );
   }
 
-  function refresh() {
-    var url = currentCoverUrl();
-    if (!url) return;
+  var ICONS = {
+    search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
+    home: svg('<path d="M4 10.5 12 4l8 6.5"/><path d="M6.5 9.5V20h11V9.5"/>'),
+    new: svg('<path d="M12 5v14M5 12h14"/>'),
+    recent: svg('<circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 1.8"/>'),
+    artists: svg('<circle cx="12" cy="9" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/>'),
+    albums: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2"/>'),
+    songs: svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'),
+    sparkle: svg('<path d="M12 3.5 13.8 9l5.5 1.8-5.5 1.8L12 18l-1.8-5.4L4.7 10.8 10.2 9z"/>'),
+    playlist: svg('<path d="M4 7h11M4 12h11M4 17h7"/><path d="M17 12v6.5"/><circle cx="15.5" cy="18.5" r="1.8"/>'),
+    heart: svg('<path d="M12 20s-7-4.4-7-9a3.8 3.8 0 0 1 7-2 3.8 3.8 0 0 1 7 2c0 4.6-7 9-7 9z"/>'),
+    heartFill: svg('<path d="M12 20s-7-4.4-7-9a3.8 3.8 0 0 1 7-2 3.8 3.8 0 0 1 7 2c0 4.6-7 9-7 9z" fill="currentColor"/>'),
+    settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M4.6 7.8l1.9 1.1M17.5 15.1l1.9 1.1M4.6 16.2l1.9-1.1M17.5 8.9l1.9-1.1"/>'),
+    chevron: svg('<path d="M9 5l7 7-7 7"/>', 16),
+    more: svg('<circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/>', 18),
+    lyrics: svg('<path d="M4 6h16v9a3 3 0 0 1-3 3H9l-5 3z"/><path d="M8 10h8M8 13h5"/>'),
+    queue: svg('<path d="M4 6h16M4 12h16M4 18h10"/>'),
+    play: svg('<path d="M8 5.5 18 12 8 18.5z" fill="currentColor" stroke="none"/>', 16),
+    pause: svg('<path d="M9 5v14M15 5v14" stroke-width="2.6"/>', 16),
+    close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 18),
+    wave: svg('<path d="M3 12h2l2-5 3 12 3-15 3 18 2.5-10H21"/>', 18),
+    volume: svg('<path d="M4 10v4h3l4 3.5v-11L7 10z"/><path d="M15 9.5a3.5 3.5 0 0 1 0 5"/>', 16),
+  };
 
-    var token = ++sampleToken;
-    var cached = tintCache.get(url);
-    if (cached) {
-      applyTint(cached);
+  var WAVE_MARK =
+    '<svg viewBox="0 0 28 20" width="22" height="16" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
+    '<path d="M2 10h2.2"/><path d="M7 4.5v11"/><path d="M11 1.8v16.4"/>' +
+    '<path d="M15 6.5v7"/><path d="M19 3.5v13"/><path d="M23 7.5v5"/><path d="M26 10h1.5"/>' +
+    "</svg>";
+
+  /* Spotify hands back artwork as asset URIs in several shapes.
+     Every consumer funnels through here so <img> always gets https. */
+  function normalizeImage(url) {
+    if (!url) return "";
+    if (url.indexOf("spotify:image:") === 0) {
+      return "https://i.scdn.co/image/" + url.slice(14);
+    }
+    if (url.indexOf("spotify:mosaic:") === 0) {
+      var parts = url
+        .slice(15)
+        .split(":")
+        .filter(function (part) {
+          return Boolean(part);
+        });
+      if (!parts.length) return "";
+      /* mosaic.scdn.co rejects these hashes now; the first tile always
+         resolves as a normal image asset. */
+      return "https://i.scdn.co/image/" + parts[0];
+    }
+    if (/^https?:\/\//.test(url)) return url;
+    return "";
+  }
+
+  function firstImage(list) {
+    if (!list || !list.length) return "";
+    for (var i = 0; i < list.length; i++) {
+      var url = normalizeImage(list[i] && list[i].url);
+      if (url) return url;
+    }
+    return "";
+  }
+
+  function artistLine(item) {
+    var artists = item && item.artists;
+    if (artists && artists.length) {
+      return artists
+        .map(function (a) {
+          return a && a.name;
+        })
+        .filter(Boolean)
+        .join(", ");
+    }
+    if (item && item.album && item.album.artist && item.album.artist.name) {
+      return item.album.artist.name;
+    }
+    return "";
+  }
+
+  function toTrack(item) {
+    if (!item || !item.uri || item.type === "episode") return null;
+    var album = item.album || {};
+    return {
+      uri: item.uri,
+      name: item.name || item.title || "",
+      explicit: Boolean(item.explicit),
+      image: firstImage(album.images || item.images),
+      artist: artistLine(item),
+    };
+  }
+
+  function uriToPath(uri) {
+    if (!uri || uri.indexOf("spotify:") !== 0) return "";
+    var parts = uri.split(":");
+    if (parts.length < 3) return "";
+    if (parts[1] === "user") return "";
+    return "/" + parts[1] + "/" + parts[2];
+  }
+
+  /* ============================================================
+     State + navigation
+     ============================================================ */
+
+  var state = {
+    rail: null,
+    home: null,
+    sheet: null,
+    queue: null,
+    user: null,
+    playlists: [],
+    sheetOpen: false,
+    queueOpen: false,
+    routeWatcher: null,
+  };
+
+  function history() {
+    return (window.Spicetify && Spicetify.Platform && Spicetify.Platform.History) || null;
+  }
+
+  function currentPath() {
+    try {
+      var h = history();
+      if (h && h.location && h.location.pathname) return h.location.pathname;
+    } catch (err) {
+      /* router not ready */
+    }
+    return "";
+  }
+
+  function go(path) {
+    try {
+      var h = history();
+      if (h && typeof h.push === "function") {
+        h.push(path);
+      } else {
+        location.href = path;
+      }
+    } catch (err) {
+      location.href = path;
+    }
+    if (path.indexOf("/search") === 0) focusSearch();
+  }
+
+  function focusSearch() {
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries += 1;
+      var input =
+        document.querySelector('input[data-testid="search-input"]') ||
+        document.querySelector('input[aria-label="Search"]') ||
+        document.querySelector(".Root__main-view input[type='text']");
+      if (input) {
+        clearInterval(timer);
+        input.focus();
+      } else if (tries > 12) {
+        clearInterval(timer);
+      }
+    }, 200);
+  }
+
+  function isHome() {
+    var path = currentPath();
+    return path === "/" || path === "" || path === "/index.html";
+  }
+
+  /* ============================================================
+     Rail
+     ============================================================ */
+
+  var NAV_PRIMARY = [
+    { id: "search", label: "Search", icon: ICONS.search, path: "/search" },
+    { id: "home", label: "Home", icon: ICONS.home, path: "/" },
+    { id: "new", label: "New", icon: ICONS.new, path: "/browse/new-releases" },
+  ];
+
+  var NAV_LIBRARY = [
+    { label: "Recently Played", icon: ICONS.recent, path: "/recently-played" },
+    { label: "Artists", icon: ICONS.artists, path: "/collection/artists" },
+    { label: "Albums", icon: ICONS.albums, path: "/collection/albums" },
+    { label: "Songs", icon: ICONS.songs, path: "/collection/tracks" },
+    { label: "Made for You", icon: ICONS.sparkle, path: "/made-for-you" },
+  ];
+
+  var NAV_PLAYLISTS = [
+    { label: "All Playlists", icon: ICONS.playlist, path: "/collection/playlists" },
+    { label: "Liked Music", icon: ICONS.heart, path: "/collection/tracks" },
+  ];
+
+  var NAV_SPOTIFY = [
+    { label: "All Spotify Playlists", icon: ICONS.playlist, path: "/search/playlists" },
+    { label: "Liked Songs", icon: ICONS.heart, path: "/collection/tracks" },
+  ];
+
+  function railItem(item, active) {
+    return el(
+      "button",
+      {
+        class: "mb-rail-item" + (active ? " is-active" : ""),
+        type: "button",
+        "aria-label": item.label,
+        onclick: function () {
+          go(item.path);
+        },
+      },
+      [
+        el("span", { class: "mb-rail-icon", html: item.icon || ICONS.playlist }),
+        el("span", { class: "mb-rail-label", text: item.label }),
+      ]
+    );
+  }
+
+  function railGroup(title, items) {
+    return el("div", { class: "mb-rail-group" }, [
+      el("div", { class: "mb-rail-group-title", text: title }),
+      el(
+        "div",
+        { class: "mb-rail-group-items" },
+        items.map(function (item) {
+          return railItem(item, false);
+        })
+      ),
+    ]);
+  }
+
+  function buildRail() {
+    var host = document.querySelector(".Root__nav-bar");
+    if (!host) return;
+    var existing = host.querySelector(".mb-rail");
+    if (existing) existing.remove();
+
+    var path = currentPath();
+    var brand = el("div", { class: "mb-rail-brand" }, [
+      el("span", { class: "mb-rail-mark", html: WAVE_MARK }),
+      el("span", { class: "mb-rail-wordmark", text: "Mirage" }),
+    ]);
+
+    var primary = el(
+      "div",
+      { class: "mb-rail-primary" },
+      NAV_PRIMARY.map(function (item) {
+        var active =
+          (item.id === "home" && isHome()) ||
+          (item.id === "search" && path.indexOf("/search") === 0) ||
+          (item.id === "new" && path.indexOf("/browse") === 0);
+        return railItem(item, active);
+      })
+    );
+
+    var scroll = el("div", { class: "mb-rail-scroll" }, [
+      railGroup("Library", NAV_LIBRARY),
+      railGroup("Playlists", NAV_PLAYLISTS),
+      railGroup("Spotify", NAV_SPOTIFY),
+    ]);
+
+    var dynamicWrap = el("div", { class: "mb-rail-group mb-rail-dynamic" }, [
+      el("div", { class: "mb-rail-group-title", text: "Your Playlists" }),
+      el("div", { class: "mb-rail-group-items" }),
+    ]);
+    scroll.appendChild(dynamicWrap);
+
+    var user = state.user || {};
+    var footer = el("div", { class: "mb-rail-footer" }, [
+      el("div", { class: "mb-rail-user" }, [
+        user.avatar
+          ? el("img", { class: "mb-rail-avatar", src: user.avatar, alt: "" })
+          : el("div", { class: "mb-rail-avatar mb-rail-avatar-empty" }),
+        el("span", { class: "mb-rail-username", text: user.name || "You" }),
+      ]),
+      el("button", {
+        class: "mb-rail-settings",
+        type: "button",
+        "aria-label": "Settings",
+        html: ICONS.settings,
+        onclick: function () {
+          go("/preferences");
+        },
+      }),
+    ]);
+
+    var rail = el("div", { class: "mb-rail" }, [brand, primary, scroll, footer]);
+    host.appendChild(rail);
+    state.rail = rail;
+
+    fillPlaylists(rail);
+    syncRailActive(rail);
+  }
+
+  function fillPlaylists(rail) {
+    var target = rail.querySelector(".mb-rail-dynamic .mb-rail-group-items");
+    if (!target) return;
+
+    var render = function (items) {
+      target.textContent = "";
+      if (!items || !items.length) {
+        target.appendChild(el("div", { class: "mb-rail-empty", text: "No playlists yet" }));
+        return;
+      }
+      items.slice(0, 40).forEach(function (item) {
+        target.appendChild(railItem({ label: item.name, icon: ICONS.playlist, path: item.path }, false));
+      });
+    };
+
+    if (state.playlists.length) {
+      render(state.playlists);
       return;
     }
 
-    var uri =
-      (window.Spicetify &&
-        Spicetify.Player &&
-        Spicetify.Player.data &&
-        Spicetify.Player.data.item &&
-        Spicetify.Player.data.item.uri) ||
-      null;
+    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.RootlistAPI;
+    if (!api || typeof api.getContents !== "function") {
+      render([]);
+      return;
+    }
 
-    sampleImage(url).then(function (tint) {
-      if (token !== sampleToken) return;
-      if (tint) {
-        cacheTint(url, tint);
-        applyTint(tint);
-        return;
-      }
-      colorExtractorFallback(uri).then(function (fallback) {
-        if (token !== sampleToken || !fallback) return;
-        cacheTint(url, fallback);
-        applyTint(fallback);
+    Promise.resolve(api.getContents({}, {}))
+      .then(function (contents) {
+        var items = (contents && contents.items) || [];
+        state.playlists = items
+          .filter(function (item) {
+            return item && item.type === "playlist" && item.name;
+          })
+          .map(function (item) {
+            return { name: item.name, path: uriToPath(item.uri) };
+          })
+          .filter(function (item) {
+            return item.path;
+          });
+        render(state.playlists);
+      })
+      .catch(function () {
+        render([]);
       });
+  }
+
+  function syncRailActive(rail) {
+    if (!rail) return;
+    var path = currentPath();
+    var home = isHome();
+    Array.prototype.forEach.call(rail.querySelectorAll(".mb-rail-item"), function (node) {
+      var label = node.getAttribute("aria-label");
+      var active =
+        (label === "Home" && home) ||
+        (label === "Search" && path.indexOf("/search") === 0) ||
+        (label === "New" && path.indexOf("/browse") === 0);
+      node.classList.toggle("is-active", active);
     });
   }
 
-  function scheduleRefresh() {
-    refresh();
-    /* Artwork often lands a beat after the metadata does. */
-    setTimeout(refresh, 350);
-    setTimeout(refresh, 1200);
+  /* ============================================================
+     Home data
+     ============================================================ */
+
+  var recentCache = null;
+  var picksCache = null;
+  var shelfCache = null;
+
+  function fmtTime(ms) {
+    var total = Math.max(0, Math.round((ms || 0) / 1000));
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return m + ":" + (s < 10 ? "0" : "") + s;
   }
 
-  function boot() {
-    document.body.classList.add("mirage-bitchord");
+  function fetchRecent() {
+    if (recentCache) return Promise.resolve(recentCache);
+    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.PlayHistoryAPI;
+    if (!api || typeof api.getContents !== "function") {
+      return Promise.resolve([]);
+    }
+    return Promise.resolve(api.getContents({ limit: 24 }))
+      .then(function (res) {
+        var items = (res && res.items) || [];
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < items.length && out.length < 24; i++) {
+          var track = toTrack(items[i]);
+          if (!track || seen[track.uri]) continue;
+          seen[track.uri] = true;
+          out.push(track);
+        }
+        recentCache = out;
+        return out;
+      })
+      .catch(function () {
+        return [];
+      });
+  }
 
-    if (!window.Spicetify || !Spicetify.Player) {
-      setTimeout(boot, 500);
+  function fetchPicks(seen) {
+    if (picksCache) return Promise.resolve(picksCache);
+    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.LibraryAPI;
+    if (!api || typeof api.getTracks !== "function") {
+      return Promise.resolve([]);
+    }
+    return Promise.resolve(api.getTracks({ limit: 80, offset: 0 }))
+      .then(function (res) {
+        var items = (res && res.items) || [];
+        var out = [];
+        for (var i = 0; i < items.length && out.length < 24; i++) {
+          var track = toTrack(items[i]);
+          if (!track) continue;
+          if (seen && seen[track.uri]) continue;
+          seen[track.uri] = true;
+          out.push(track);
+        }
+        picksCache = out;
+        return out;
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  function fetchShelves() {
+    if (shelfCache) return Promise.resolve(shelfCache);
+    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.RootlistAPI;
+    if (!api || typeof api.getContents !== "function") {
+      return Promise.resolve([]);
+    }
+    return Promise.resolve(api.getContents({}))
+      .then(function (res) {
+        var items = (res && res.items) || [];
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < items.length && out.length < 14; i++) {
+          var item = items[i];
+          if (!item || item.type !== "playlist" || !item.name) continue;
+          var path = uriToPath(item.uri);
+          if (!path || seen[path]) continue;
+          seen[path] = true;
+          var owner = (item.owner && (item.owner.name || item.owner.username)) || "";
+          /* Spotify sometimes returns the base62 account id instead of a
+             display name; show a clean label rather than the hash. */
+          if (!owner || /^[a-z0-9]{16,}$/.test(owner)) owner = "Playlist";
+          out.push({
+            uri: item.uri,
+            path: path,
+            name: item.name,
+            subtitle: owner,
+            image: firstImage(item.images),
+          });
+        }
+        shelfCache = out;
+        return out;
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  /* ============================================================
+     Home view
+     ============================================================ */
+
+  function trackRow(track) {
+    var art = el("div", { class: "mb-row-art" }, [
+      track.image ? el("img", { src: track.image, alt: "", loading: "lazy" }) : null,
+      el("span", { class: "mb-row-play", html: ICONS.play }),
+    ]);
+
+    return el(
+      "button",
+      {
+        class: "mb-row",
+        type: "button",
+        onclick: function () {
+          try {
+            Spicetify.Player.playUri(track.uri);
+          } catch (err) {
+            /* player not ready */
+          }
+        },
+      },
+      [
+        art,
+        el("div", { class: "mb-row-text" }, [
+          el("div", { class: "mb-row-title" }, [
+            el("span", { text: track.name }),
+            track.explicit ? el("span", { class: "mb-explicit", text: "E" }) : null,
+          ]),
+          el("div", { class: "mb-row-sub", text: track.artist }),
+        ]),
+      ]
+    );
+  }
+
+  function sectionHead(title, onMore) {
+    return el("div", { class: "mb-sec-head" }, [
+      el("h2", { class: "mb-sec-title", text: title }),
+      el("button", {
+        class: "mb-sec-more",
+        type: "button",
+        "aria-label": "Show all " + title,
+        html: ICONS.chevron,
+        onclick: onMore || function () {},
+      }),
+    ]);
+  }
+
+  function compactSection(title, tracks, morePath) {
+    var grid = el("div", { class: "mb-grid4" });
+    tracks.forEach(function (track) {
+      grid.appendChild(trackRow(track));
+    });
+    return el("section", { class: "mb-section" }, [
+      sectionHead(title, function () {
+        go(morePath);
+      }),
+      grid,
+    ]);
+  }
+
+  function shelfCard(item) {
+    return el(
+      "button",
+      {
+        class: "mb-card",
+        type: "button",
+        onclick: function () {
+          if (item.path) go(item.path);
+        },
+      },
+      [
+        el("div", { class: "mb-card-art" }, [
+          item.image ? el("img", { src: item.image, alt: "", loading: "lazy" }) : null,
+          el("span", { class: "mb-card-play", html: ICONS.play }),
+        ]),
+        el("div", { class: "mb-card-title", text: item.name }),
+        el("div", { class: "mb-card-sub", text: item.subtitle || "" }),
+      ]
+    );
+  }
+
+  function shelfSection(title, items, morePath) {
+    var shelf = el("div", { class: "mb-shelf" });
+    items.forEach(function (item) {
+      shelf.appendChild(shelfCard(item));
+    });
+    var wrap = el("div", { class: "mb-shelf-wrap" }, [
+      shelf,
+      el("button", {
+        class: "mb-shelf-next",
+        type: "button",
+        "aria-label": "Scroll " + title,
+        html: ICONS.chevron,
+        onclick: function () {
+          shelf.scrollBy({ left: 620, behavior: "smooth" });
+        },
+      }),
+    ]);
+    return el("section", { class: "mb-section" }, [
+      sectionHead(title, function () {
+        go(morePath);
+      }),
+      wrap,
+    ]);
+  }
+
+  function greeting() {
+    var hour = new Date().getHours();
+    if (hour < 5) return "Good night";
+    if (hour < 12) return "Good morning";
+    if (hour < 18) return "Good afternoon";
+    return "Good evening";
+  }
+
+  function buildHome() {
+    var host = document.querySelector(".Root__main-view");
+    if (!host) return;
+    var existing = host.querySelector(".mb-home");
+    if (existing) existing.remove();
+
+    var scroll = el("div", { class: "mb-home-scroll" });
+    var root = el("div", { class: "mb-home" }, [scroll]);
+    host.appendChild(root);
+    state.home = root;
+
+    scroll.appendChild(
+      el("div", { class: "mb-home-head" }, [
+        el("h1", { class: "mb-home-greeting", text: greeting() }),
+        el("div", { class: "mb-home-sub", text: "Everything you had on repeat, in one place." }),
+      ])
+    );
+
+    var recentMount = el("div", { class: "mb-section-mount" });
+    var picksMount = el("div", { class: "mb-section-mount" });
+    var shelfMount = el("div", { class: "mb-section-mount" });
+    scroll.appendChild(recentMount);
+    scroll.appendChild(picksMount);
+    scroll.appendChild(shelfMount);
+
+    var seen = {};
+    fetchRecent()
+      .then(function (tracks) {
+        tracks.forEach(function (track) {
+          if (track && track.uri) seen[track.uri] = true;
+        });
+        if (!tracks.length) {
+          recentMount.remove();
+          return;
+        }
+        recentMount.appendChild(compactSection("Recently Played", tracks, "/recently-played"));
+      })
+      .catch(function () {
+        recentMount.remove();
+      });
+
+    fetchPicks(seen)
+      .then(function (tracks) {
+        if (!tracks.length) {
+          picksMount.remove();
+          return;
+        }
+        picksMount.appendChild(compactSection("Quick picks", tracks, "/collection/tracks"));
+      })
+      .catch(function () {
+        picksMount.remove();
+      });
+
+    fetchShelves()
+      .then(function (items) {
+        if (!items.length) {
+          shelfMount.remove();
+          return;
+        }
+        shelfMount.appendChild(shelfSection("Listen again", items, "/collection/playlists"));
+      })
+      .catch(function () {
+        shelfMount.remove();
+      });
+  }
+
+  function syncHome() {
+    var existing = document.querySelector(".mb-home");
+    if (isHome()) {
+      if (!existing) buildHome();
+    } else if (existing) {
+      existing.remove();
+      state.home = null;
+    }
+  }
+
+  /* ============================================================
+     Lyrics
+     ============================================================ */
+
+  var lyricCache = new Map();
+
+  function cleanTitle(raw) {
+    return (raw || "")
+      .replace(/\s*[([][^)\]]*(remaster|version|edit|mix|live|feat)[^)\]]*[)\]]/gi, "")
+      .replace(/\s*-\s*(remaster(ed)?|radio edit|single version).*$/gi, "")
+      .trim();
+  }
+
+  function parseLrc(raw) {
+    if (!raw) return [];
+    var out = [];
+    var lines = raw.split(/\r?\n/);
+    var stamp = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+
+    lines.forEach(function (line) {
+      var text = line.replace(stamp, "").trim();
+      stamp.lastIndex = 0;
+      var match;
+      while ((match = stamp.exec(line))) {
+        var minutes = parseInt(match[1], 10);
+        var seconds = parseInt(match[2], 10);
+        var frac = match[3] ? parseInt(match[3], 10) : 0;
+        if (match[3] && match[3].length === 2) frac *= 10;
+        if (!text) continue;
+        out.push({ time: minutes * 60 + seconds + frac / 1000, text: text });
+      }
+    });
+
+    out.sort(function (a, b) {
+      return a.time - b.time;
+    });
+    return out;
+  }
+
+  function fetchLyrics(track) {
+    if (!track) return Promise.resolve([]);
+    var key = track.uri;
+    if (lyricCache.has(key)) return Promise.resolve(lyricCache.get(key));
+
+    var artist = artistLine(track);
+    var title = cleanTitle(track.name);
+    var query =
+      "https://lrclib.net/api/search?track_name=" +
+      encodeURIComponent(title) +
+      "&artist_name=" +
+      encodeURIComponent(artist);
+
+    return fetch(query)
+      .then(function (res) {
+        return res.json();
+      })
+      .then(function (list) {
+        if (!Array.isArray(list) || !list.length) return [];
+        var synced = list.filter(function (item) {
+          return item && item.syncedLyrics;
+        });
+        if (!synced.length) return [];
+        var parsed = parseLrc(synced[0].syncedLyrics);
+        lyricCache.set(key, parsed);
+        return parsed;
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  /* ============================================================
+     Now playing sheet
+     ============================================================ */
+
+  function currentTrack() {
+    try {
+      var data = Spicetify.Player.data;
+      return (data && data.item) || null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function trackArt(track) {
+    var images = (track && track.album && track.album.images) || (track && track.images) || [];
+    var url = firstImage(images);
+    if (url) return url;
+    var meta = (track && track.metadata) || {};
+    return normalizeImage(meta.image_url || meta.album_image_url || "");
+  }
+
+  function buildSheet() {
+    if (state.sheet) return state.sheet;
+
+    var art = el("div", { class: "mb-sheet-art" });
+    var title = el("div", { class: "mb-sheet-title" });
+    var artist = el("div", { class: "mb-sheet-artist" });
+    var lyricWrap = el("div", { class: "mb-sheet-lyrics" });
+    var backdrop = el("div", { class: "mb-sheet-backdrop" });
+
+    var close = el("button", {
+      class: "mb-sheet-close",
+      type: "button",
+      "aria-label": "Close now playing",
+      html: ICONS.close,
+      onclick: function () {
+        toggleSheet(false);
+      },
+    });
+
+    var inner = el("div", { class: "mb-sheet-inner" }, [
+      el("div", { class: "mb-sheet-left" }, [art, title, artist]),
+      el("div", { class: "mb-sheet-right" }, [lyricWrap]),
+    ]);
+
+    var root = el("div", { class: "mb-sheet", "aria-hidden": "true" }, [backdrop, close, inner]);
+    root.addEventListener("click", function (event) {
+      if (event.target === root) toggleSheet(false);
+    });
+
+    document.body.appendChild(root);
+    state.sheet = {
+      root: root,
+      art: art,
+      title: title,
+      artist: artist,
+      lyrics: lyricWrap,
+      backdrop: backdrop,
+      lines: [],
+      active: -1,
+      token: 0,
+    };
+    return state.sheet;
+  }
+
+  function toggleSheet(open) {
+    var sheet = buildSheet();
+    state.sheetOpen = open;
+    sheet.root.classList.toggle("is-open", open);
+    sheet.root.setAttribute("aria-hidden", open ? "false" : "true");
+    if (open) renderSheet();
+  }
+
+  function renderSheet() {
+    var sheet = state.sheet;
+    if (!sheet) return;
+    var track = currentTrack();
+    if (!track) {
+      sheet.title.textContent = "Nothing playing";
+      sheet.artist.textContent = "";
+      sheet.lyrics.textContent = "";
       return;
     }
 
-    scheduleRefresh();
-
-    try {
-      Spicetify.Player.addEventListener("songchange", scheduleRefresh);
-    } catch (err) {
-      /* Player not ready; the poll below keeps the tint honest. */
+    var image = trackArt(track);
+    if (image) sheet.art.style.backgroundImage = 'url("' + image + '")';
+    sheet.title.textContent = track.name || "";
+    sheet.artist.textContent = artistLine(track);
+    if (image) {
+      sheet.backdrop.style.backgroundImage = 'url("' + image + '")';
+      applyTint(image);
     }
 
-    var lastUrl = null;
-    setInterval(function () {
-      var url = currentCoverUrl();
-      if (url && url !== lastUrl) {
-        lastUrl = url;
-        refresh();
+    var token = (sheet.token = sheet.token + 1);
+    sheet.lyrics.textContent = "";
+    fetchLyrics(track).then(function (lines) {
+      if (!sheet || sheet.token !== token) return;
+      sheet.lines = lines;
+      sheet.active = -1;
+      if (!lines.length) {
+        sheet.lyrics.appendChild(
+          el("div", { class: "mb-lyric-empty", text: "No synced lyrics for this one." })
+        );
+        return;
       }
-    }, 4000);
+      lines.forEach(function (line, index) {
+        var node = el("div", { class: "mb-lyric-line", "data-index": index }, [
+          el("span", { class: "mb-lyric-text", text: line.text }),
+        ]);
+        node.addEventListener("click", function () {
+          try {
+            Spicetify.Player.seek(Math.round(line.time * 1000));
+          } catch (err) {
+            /* seek unsupported */
+          }
+        });
+        sheet.lyrics.appendChild(node);
+      });
+      syncSheet();
+    });
+  }
 
-    window.MirageBitChord = {
-      refresh: scheduleRefresh,
-      version: "1.0.0",
+  function syncSheet() {
+    var sheet = state.sheet;
+    if (!sheet || !state.sheetOpen || !sheet.lines.length) return;
+    var ms = 0;
+    try {
+      ms = Spicetify.Player.getProgress() || 0;
+    } catch (err) {
+      return;
+    }
+    var seconds = ms / 1000;
+    var next = -1;
+    for (var i = 0; i < sheet.lines.length; i++) {
+      if (sheet.lines[i].time <= seconds) next = i;
+      else break;
+    }
+    if (next === sheet.active) return;
+    sheet.active = next;
+    var nodes = sheet.lyrics.children;
+    for (var j = 0; j < nodes.length; j++) {
+      var node = nodes[j];
+      if (!node.classList) continue;
+      node.classList.toggle("is-active", j === next);
+      node.classList.toggle("is-past", j < next);
+    }
+    var activeNode = nodes[next];
+    if (activeNode && activeNode.scrollIntoView) {
+      activeNode.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }
+
+  /* ============================================================
+     Queue drawer
+     ============================================================ */
+
+  function queueTrack(entry) {
+    var ct = entry && entry.contextTrack ? entry.contextTrack : entry;
+    if (!ct || !ct.uri) return null;
+    var meta = ct.metadata || {};
+    return {
+      uri: ct.uri,
+      name: meta.title || ct.name || "",
+      artist: meta.artist_name || "",
+      image: normalizeImage(meta.image_url || meta.album_image_url || ""),
+      explicit: meta.is_explicit === "true",
+    };
+  }
+
+  function queueRows() {
+    var q = window.Spicetify && Spicetify.Queue;
+    if (!q) return [];
+    var rows = [];
+    var now = queueTrack(q.track);
+    if (now) rows.push({ track: now, kind: "now" });
+    (q.nextTracks || []).forEach(function (entry) {
+      var track = queueTrack(entry);
+      if (track) rows.push({ track: track, kind: "next" });
+    });
+    return rows.slice(0, 60);
+  }
+
+  function buildQueue() {
+    if (state.queue) return state.queue;
+    var list = el("div", { class: "mb-queue-list" });
+    var head = el("div", { class: "mb-queue-head" }, [
+      el("div", { class: "mb-queue-title", text: "Queue" }),
+      el("button", {
+        class: "mb-queue-close",
+        type: "button",
+        "aria-label": "Close queue",
+        html: ICONS.close,
+        onclick: function () {
+          toggleQueue(false);
+        },
+      }),
+    ]);
+    var root = el("div", { class: "mb-queue", "aria-hidden": "true" }, [head, list]);
+    document.body.appendChild(root);
+    state.queue = { root: root, list: list };
+    return state.queue;
+  }
+
+  function renderQueue() {
+    var drawer = buildQueue();
+    drawer.list.textContent = "";
+    var rows = queueRows();
+    if (!rows.length) {
+      drawer.list.appendChild(el("div", { class: "mb-queue-empty", text: "Queue is empty." }));
+      return;
+    }
+    rows.forEach(function (row) {
+      drawer.list.appendChild(
+        el(
+          "button",
+          {
+            class: "mb-queue-row" + (row.kind === "now" ? " is-now" : ""),
+            type: "button",
+            onclick: function () {
+              try {
+                Spicetify.Player.playUri(row.track.uri);
+              } catch (err) {
+                /* player not ready */
+              }
+            },
+          },
+          [
+            el("div", { class: "mb-queue-art" }, [
+              row.track.image ? el("img", { src: row.track.image, alt: "", loading: "lazy" }) : null,
+            ]),
+            el("div", { class: "mb-queue-text" }, [
+              el("div", { class: "mb-queue-name", text: row.track.name }),
+              el("div", { class: "mb-queue-sub", text: row.track.artist }),
+            ]),
+          ]
+        )
+      );
+    });
+  }
+
+  function toggleQueue(open) {
+    var drawer = buildQueue();
+    state.queueOpen = open;
+    drawer.root.classList.toggle("is-open", open);
+    drawer.root.setAttribute("aria-hidden", open ? "false" : "true");
+    if (open) {
+      renderQueue();
+      toggleSheet(false);
+    }
+  }
+
+  /* ============================================================
+     Progress interpolation
+     ============================================================ */
+
+  var lastProgress = 0;
+  var lastStamp = 0;
+
+  function tick() {
+    var now = performance.now();
+    try {
+      var playing = Spicetify.Player.isPlaying();
+      var reported = Spicetify.Player.getProgress() || 0;
+      var duration = Spicetify.Player.getDuration() || 0;
+
+      if (!lastStamp || Math.abs(reported - lastProgress) > 700) {
+        lastProgress = reported;
+        lastStamp = now;
+      } else if (playing) {
+        lastProgress = reported;
+        lastStamp = now;
+      }
+
+      var value = lastProgress;
+      if (playing) value += now - lastStamp;
+      if (duration > 0) value = Math.min(value, duration);
+
+      var pct = duration > 0 ? (value / duration) * 100 : 0;
+      document.documentElement.style.setProperty("--mb-progress", pct.toFixed(2) + "%");
+      document.documentElement.style.setProperty("--mb-progress-time", fmtTime(value));
+
+      if (state.sheet) state.sheet.root.classList.toggle("is-paused", !playing);
+      if (state.sheetOpen) syncSheet();
+    } catch (err) {
+      /* player not ready */
+    }
+    requestAnimationFrame(tick);
+  }
+
+  /* ============================================================
+     Player wiring
+     ============================================================ */
+
+  function pillButton(label, icon, onClick) {
+    return el("button", {
+      class: "mb-pill-btn",
+      type: "button",
+      "aria-label": label,
+      title: label,
+      html: icon,
+      onclick: onClick,
+    });
+  }
+
+  function toggleLike() {
+    var track = currentTrack();
+    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.LibraryAPI;
+    if (!track || !api) return;
+    var uri = track.uri;
+    Promise.resolve(api.contains({ uris: [uri] }))
+      .then(function (res) {
+        var liked = Array.isArray(res) ? res[0] : res && res[0];
+        var op = liked ? api.remove : api.add;
+        return Promise.resolve(op({ uris: [uri] })).then(function () {
+          return liked;
+        });
+      })
+      .then(function (liked) {
+        var node = document.querySelector(".Root__now-playing-bar .mb-pill-btn[data-like]");
+        if (node) {
+          node.classList.toggle("is-liked", !liked);
+          node.innerHTML = !liked ? ICONS.heartFill : ICONS.heart;
+        }
+      })
+      .catch(function () {
+        /* library write failed: leave the button as it was */
+      });
+  }
+
+  function wirePlayer() {
+    var left = document.querySelector(".Root__now-playing-bar .main-nowPlayingBar-left");
+    if (left && !left.dataset.mbBound) {
+      left.dataset.mbBound = "1";
+      left.addEventListener("click", function (event) {
+        var target = event.target;
+        if (target.closest("button") && !target.closest("[data-testid='now-playing-widget-v2']")) {
+          return;
+        }
+        toggleSheet(true);
+      });
+    }
+
+    var pillBox = document.querySelector(".Root__now-playing-bar aside.main-nowPlayingBar-container");
+    if (pillBox && !pillBox.querySelector(".mb-progress")) {
+      pillBox.appendChild(el("div", { class: "mb-progress" }));
+    }
+
+    var extras = document.querySelector(".Root__now-playing-bar .main-nowPlayingBar-extraControls");
+    if (extras && !extras.dataset.mbBound) {
+      extras.dataset.mbBound = "1";
+
+      var like = pillButton("Like", ICONS.heart, toggleLike);
+      like.setAttribute("data-like", "1");
+      extras.insertBefore(like, extras.firstChild);
+
+      extras.insertBefore(
+        pillButton("Lyrics", ICONS.lyrics, function () {
+          toggleSheet(true);
+        }),
+        extras.children[1]
+      );
+
+      extras.insertBefore(
+        pillButton("Queue", ICONS.queue, function () {
+          toggleQueue(!state.queueOpen);
+        }),
+        extras.children[2]
+      );
+
+      extras.insertBefore(
+        pillButton("AI DJ", ICONS.wave, function () {
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true })
+          );
+        }),
+        extras.children[3]
+      );
+    }
+  }
+
+  function onSongChange() {
+    var track = currentTrack();
+    if (!track) return;
+    var image = trackArt(track);
+    if (image) applyTint(image);
+    if (state.sheetOpen) renderSheet();
+    if (state.queueOpen) renderQueue();
+  }
+
+  /* ============================================================
+     Route + lifecycle
+     ============================================================ */
+
+  function onRoute() {
+    syncHome();
+    var rail = document.querySelector(".Root__nav-bar");
+    if (rail && !rail.querySelector(".mb-rail")) buildRail();
+    syncRailActive(state.rail);
+    wirePlayer();
+    refreshUser();
+    if ((state.sheetOpen || state.queueOpen) && !isHome()) {
+      toggleSheet(false);
+      toggleQueue(false);
+    }
+  }
+
+  function readUser() {
+    try {
+      var data = (Spicetify.Platform && Spicetify.Platform.initialUser) || {};
+      var api = Spicetify.Platform && Spicetify.Platform.UserAPI;
+      return {
+        name: data.displayName || data.username || (api && api.username) || "You",
+        avatar: firstImage(data.images) || firstImage(data.avatar) || "",
+      };
+    } catch (err) {
+      return { name: "You", avatar: "" };
+    }
+  }
+
+  function refreshUser() {
+    var next = readUser();
+    if (next.name === (state.user && state.user.name) && next.avatar === (state.user && state.user.avatar)) {
+      return;
+    }
+    state.user = next;
+    var nameNode = document.querySelector(".mb-rail-username");
+    if (nameNode) nameNode.textContent = next.name;
+    var avatarNode = document.querySelector(".mb-rail-avatar");
+    if (avatarNode) {
+      if (next.avatar) {
+        var img = document.createElement("img");
+        img.className = "mb-rail-avatar";
+        img.alt = "";
+        img.src = next.avatar;
+        avatarNode.replaceWith(img);
+      }
+    }
+  }
+
+  function boot() {
+    if (!window.Spicetify) {
+      setTimeout(boot, 200);
+      return;
+    }
+
+    try {
+      state.user = readUser();
+    } catch (err) {
+      state.user = { name: "You", avatar: "" };
+    }
+
+    buildRail();
+    syncHome();
+    wirePlayer();
+    onSongChange();
+    refreshUser();
+
+    try {
+      Spicetify.Player.addEventListener("songchange", onSongChange);
+    } catch (err) {
+      /* older player api */
+    }
+
+    var h = history();
+    if (h && typeof h.listen === "function") {
+      h.listen(function () {
+        onRoute();
+      });
+    }
+
+    state.routeWatcher = setInterval(onRoute, 800);
+    requestAnimationFrame(tick);
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") return;
+      if (state.queueOpen) toggleQueue(false);
+      else if (state.sheetOpen) toggleSheet(false);
+    });
+
+    window.__mirageTheme = {
+      version: VERSION,
+      openSheet: function () {
+        toggleSheet(true);
+      },
+      closeSheet: function () {
+        toggleSheet(false);
+      },
+      openQueue: function () {
+        toggleQueue(true);
+      },
+      rebuild: function () {
+        recentCache = null;
+        picksCache = null;
+        shelfCache = null;
+        state.playlists = [];
+        var stale = document.querySelector(".mb-home");
+        if (stale) stale.remove();
+        state.home = null;
+        buildRail();
+        syncHome();
+        wirePlayer();
+      },
     };
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", boot, { once: true });
+    document.addEventListener("DOMContentLoaded", boot);
   } else {
     boot();
   }

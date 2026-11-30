@@ -1,41 +1,40 @@
 /* ============================================================
    Mirage-BitChord — Spotify Desktop
-   Matte charcoal base, hairline panels, floating glass player.
-   Layout rules target .Root__top-container and its children only;
-   modals, menus and dialogs are deliberately left alone.
+   BitChord replica: 232px rail, flat charcoal canvas, floating
+   pill player, fullscreen now-playing sheet.
+   Every rule is scoped to the app shell; modals, menus and
+   dialogs are deliberately left alone.
    ============================================================ */
 
 :root {
   --mb-main: #141414;
-  --mb-sidebar: #1b1b1e;
-  --mb-card: #18181a;
-  --mb-player: rgba(32, 32, 36, 0.8);
-  --mb-hairline: rgba(255, 255, 255, 0.07);
+  --mb-rail: #1b1b1e;
+  --mb-surface: #1b1b1e;
+  --mb-elevated: #232326;
+  --mb-hairline: rgba(255, 255, 255, 0.06);
   --mb-hairline-strong: rgba(255, 255, 255, 0.12);
   --mb-text: #ffffff;
-  --mb-subtext: #b3b3b3;
-  --mb-misc: #7a7a7e;
+  --mb-subtext: #9a9aa0;
+  --mb-muted: #7a7a82;
+  --mb-accent: #fa243c;
+  --mb-pill-w: 740px;
+  --mb-pill-h: 56px;
+  --mb-rail-w: 232px;
+  --mb-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --mb-cover-tint: 20 20 22;
   --mb-tint-alpha: 0.16;
-  --mb-radius: 12px;
-  --mb-pill-h: 62px;
-  --mb-pill-w: 780px;
-  --mb-spring: cubic-bezier(0.2, 0.9, 0.25, 1.02);
 
-  /* Spicetify / Spotify surface tokens */
   --background-base: #141414;
   --background-highlight: #1b1b1e;
   --background-press: #101010;
   --background-elevated-base: #1b1b1e;
-  --background-elevated-highlight: #232327;
+  --background-elevated-highlight: #232326;
   --background-elevated-press: #18181a;
   --background-tinted-base: rgba(255, 255, 255, 0.05);
   --background-tinted-highlight: rgba(255, 255, 255, 0.08);
   --background-tinted-press: rgba(255, 255, 255, 0.03);
-  --background-unsafe-for-small-text-base: #202024;
   --text-base: #ffffff;
-  --text-subdued: #b3b3b3;
-  --text-bright-accent: #ffffff;
+  --text-subdued: #9a9aa0;
   --essential-base: #ffffff;
   --decorative-base: #2a2a2e;
   --decorative-subdued: #1b1b1e;
@@ -44,88 +43,80 @@
 /* ---------- Frame ---------- */
 
 .Root__top-container {
-  --panel-gap: 8px;
-  gap: var(--panel-gap);
-  padding: 8px 8px 0;
+  grid-template-columns: var(--mb-rail-w) minmax(0, 1fr) 0 !important;
+  grid-template-rows: 0 40px minmax(0, 1fr) 76px !important;
+  gap: 0 !important;
+  padding: 0 !important;
   background-color: var(--mb-main) !important;
-}
-
-.Root__nav-bar,
-.Root__main-view,
-.Root__right-sidebar {
-  border: 1px solid var(--mb-hairline);
-  border-radius: var(--mb-radius);
-  overflow: hidden;
-}
-
-.Root__nav-bar {
-  background-color: var(--mb-sidebar) !important;
-}
-
-.Root__right-sidebar {
-  background-color: var(--mb-sidebar) !important;
 }
 
 .Root__main-view {
-  position: relative;
-  isolation: isolate;
+  border: 0 !important;
+  border-radius: 0 !important;
   background-color: var(--mb-main) !important;
 }
 
+.Root__right-sidebar {
+  display: none !important;
+}
+
+/* ---------- Top strip ---------- */
+
 .Root__globalNav {
-  background-color: transparent !important;
-  padding: 0 4px;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 12px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  display: flex !important;
+  align-items: center !important;
 }
 
-.main-globalNav-searchSection .main-globalNav-searchField,
-.main-globalNav-searchField {
-  background-color: rgba(255, 255, 255, 0.045) !important;
-  border: 1px solid var(--mb-hairline) !important;
-  border-radius: 8px;
+.Root__globalNav .main-globalNav-searchSection,
+.Root__globalNav .custom-navlinks-scrollable_container,
+.Root__globalNav .main-topBar-topbarContentRight,
+.Root__globalNav [data-testid="global-nav-bar"] {
+  display: none !important;
 }
 
-.main-globalNav-searchField:focus-within {
-  border-color: rgba(255, 255, 255, 0.22) !important;
+/* Everything in the stock bar goes; back/forward are re-shown below. */
+.Root__globalNav > * > *:not(:has([aria-label="Go back"])):not(:has([aria-label="Go forward"])) {
+  display: none !important;
 }
 
-/* ---------- Cover-sampled tint ---------- */
-
-.Root__main-view::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image: radial-gradient(
-      120% 90% at 50% -12%,
-      rgb(var(--mb-cover-tint) / var(--mb-tint-alpha)) 0%,
-      transparent 62%
-    ),
-    radial-gradient(
-      90% 70% at 100% 104%,
-      rgb(var(--mb-cover-tint) / calc(var(--mb-tint-alpha) * 0.55)) 0%,
-      transparent 70%
-    );
-  transition: background-image 900ms ease;
+.Root__globalNav button[aria-label="Go back"],
+.Root__globalNav button[aria-label="Go forward"] {
+  display: inline-flex !important;
+  width: 26px !important;
+  height: 26px !important;
+  color: var(--mb-subtext) !important;
+  opacity: 0.75;
+  transition: opacity 0.15s ease, color 0.15s ease;
 }
 
-.main-view-container,
-.main-view-container__scroll-node,
-.main-view-container__scroll-node-child {
-  background-color: transparent !important;
+.Root__globalNav button[aria-label="Go back"]:hover,
+.Root__globalNav button[aria-label="Go forward"]:hover {
+  opacity: 1;
+  color: var(--mb-text) !important;
 }
 
-/* Bottom edge fade — replaces the native scrollbar glow */
-.Root__main-view::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 26px;
-  z-index: 3;
-  pointer-events: none;
-  background-image: linear-gradient(to top, var(--mb-main), transparent);
+/* ---------- Left rail ---------- */
+
+.Root__nav-bar {
+  width: 100% !important;
+  min-width: 0 !important;
+  background-color: var(--mb-rail) !important;
+  border-right: 1px solid var(--mb-hairline) !important;
+  border-radius: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Stock library shell is replaced by .mb-rail rendered from theme.js. */
+.Root__nav-bar > nav,
+.Root__nav-bar > .main-yourLibraryX-entryPoints,
+.Root__nav-bar .main-yourLibraryX-libraryContainer {
+  display: none !important;
 }
 
 /* ---------- Scrollbars ---------- */
@@ -137,743 +128,418 @@
 *::-webkit-scrollbar {
   width: 0 !important;
   height: 0 !important;
-  background: transparent !important;
-}
-
-.os-scrollbar {
   display: none !important;
 }
 
-/* ---------- Floating centered glass player pill ---------- */
+/* ---------- Floating player pill ---------- */
 
 .Root__now-playing-bar {
+  display: flex !important;
+  align-items: flex-end !important;
+  justify-content: center !important;
+  height: 76px !important;
+  padding: 0 0 14px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  z-index: 14;
+}
+
+.Root__now-playing-bar aside.main-nowPlayingBar-container {
   position: relative !important;
-  z-index: 6;
-  justify-self: center;
-  width: calc(100% - 16px) !important;
+  width: var(--mb-pill-w) !important;
   max-width: var(--mb-pill-w) !important;
   height: var(--mb-pill-h) !important;
   min-height: var(--mb-pill-h) !important;
-  margin: 0 auto 14px !important;
-  padding: 0 14px !important;
-  border: 1px solid var(--mb-hairline-strong) !important;
+  margin: 0 auto !important;
+  padding: 0 10px !important;
   border-radius: 16px !important;
-  background-color: var(--mb-player) !important;
-  background-image: radial-gradient(
-    120% 160% at 0% 50%,
-    rgb(var(--mb-cover-tint) / 0.1) 0%,
-    transparent 60%
-  );
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  backdrop-filter: blur(28px) saturate(160%);
-  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.46),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  background: rgba(34, 34, 38, 0.82) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
+  backdrop-filter: blur(28px) saturate(160%) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55) !important;
+  overflow: visible !important;
 }
 
-.main-nowPlayingBar-nowPlayingBar,
-.main-nowPlayingBar-container {
-  background-color: transparent !important;
-  background-image: none !important;
+/* Single row: controls | track | utilities. The DOM order is
+   track / controls / utilities, so the grid places them by column. */
+.Root__now-playing-bar .main-nowPlayingBar-nowPlayingBar {
+  display: grid !important;
+  grid-template-columns: 212px minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  width: 100% !important;
   height: 100% !important;
-  min-height: 0 !important;
-  padding: 0 !important;
+  gap: 10px !important;
 }
 
-/* The stock container stacks (column); the pill needs one flat row. */
-.main-nowPlayingBar-container {
+/* Spotify's center cell collapses to 0 because the native control host is
+   sized by a third-party skin. Give it a real track and let the controls
+   fill it. */
+.Root__now-playing-bar .main-nowPlayingBar-center {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  width: 212px !important;
+  min-width: 212px !important;
+  max-width: 212px !important;
+  height: 100% !important;
+  flex: 0 0 212px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-left {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  justify-content: center !important;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-right {
+  grid-column: 3 !important;
+  grid-row: 1 !important;
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 0 0 auto !important;
+}
+
+/* -- Controls cluster -- */
+
+.Root__now-playing-bar .player-controls {
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
-  justify-content: stretch !important;
-  gap: 0 !important;
+  justify-content: flex-start !important;
+  gap: 2px !important;
   width: 100% !important;
+  height: var(--mb-pill-h) !important;
+  padding: 0 !important;
 }
 
-.main-nowPlayingBar-nowPlayingBar {
-  display: grid !important;
-  grid-template-columns: 290px minmax(0, 1fr) 210px !important;
+.Root__now-playing-bar .player-controls__buttons {
+  display: flex !important;
+  flex-direction: row !important;
   align-items: center !important;
-  flex: 1 1 auto !important;
+  justify-content: flex-start !important;
+  gap: 2px !important;
+  margin: 0 !important;
   width: 100% !important;
   height: 100% !important;
-  gap: 12px !important;
 }
 
-/* Left: 40×40 cover + title block */
-.main-nowPlayingBar-left {
-  flex: 0 0 auto !important;
-  width: 100% !important;
-  min-width: 0;
-  gap: 10px !important;
-}
-
-.main-nowPlayingBar-left > * {
-  min-width: 0 !important;
-  flex: 1 1 auto !important;
-  overflow: hidden !important;
-}
-
-/* Third-party library pills ("First time" etc.) crowd the title block. */
-.main-nowPlayingBar-left .ls-pill {
-  display: none !important;
-}
-
-/* The like affordance lives in the now-playing panel; in a 780px pill the
-   extra glyph only steals room from the track title. */
-.main-nowPlayingBar-left [aria-label="Add to Liked Songs"] {
-  display: none !important;
-}
-
-.main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] {
+.Root__now-playing-bar .player-controls__left,
+.Root__now-playing-bar .player-controls__right {
   display: flex !important;
+  flex-direction: row !important;
   align-items: center !important;
-  gap: 10px !important;
-  width: 100% !important;
-  min-width: 0 !important;
-}
-
-.main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] > * {
-  min-width: 0 !important;
-}
-
-.main-nowPlayingBar-left .main-nowPlayingWidget-trackInfo,
-.main-nowPlayingBar-left .main-trackInfo-container {
-  flex: 1 1 auto !important;
-  min-width: 0 !important;
-  width: auto !important;
-}
-
-.main-nowPlayingBar-left .main-trackInfo-overlay {
-  overflow: hidden !important;
-}
-
-.main-nowPlayingBar-left .cover-art,
-.main-nowPlayingBar-left .main-coverSlotCollapsed-container,
-.main-nowPlayingWidget-coverArt {
-  width: 40px !important;
-  height: 40px !important;
-  min-width: 40px !important;
-  border-radius: 6px !important;
-  overflow: hidden !important;
-}
-
-.main-nowPlayingBar-left .cover-art img {
-  border-radius: 6px !important;
-}
-
-.main-nowPlayingBar-left .cover-art,
-.main-nowPlayingBar-left .cover-art *,
-.main-nowPlayingBar-left .main-nowPlayingWidget-coverArt,
-.main-nowPlayingBar-left .main-nowPlayingWidget-coverArt * {
-  border-radius: 6px !important;
-}
-
-.main-nowPlayingBar-left img {
-  width: 40px !important;
-  height: 40px !important;
-  max-width: 40px !important;
-  max-height: 40px !important;
-  object-fit: cover !important;
-  border-radius: 6px !important;
-}
-
-.main-nowPlayingBar-left .main-trackInfo-container {
-  min-width: 0;
-}
-
-.main-nowPlayingBar-left .main-trackInfo-name,
-.main-nowPlayingBar-left .main-trackInfo-artists {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.main-nowPlayingBar-left .main-trackInfo-name {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.1px;
-}
-
-.main-nowPlayingBar-left .main-trackInfo-artists {
-  font-size: 11px;
-  color: var(--mb-subtext);
-}
-
-/* Center: controls + progress */
-.main-nowPlayingBar-center {
-  flex: 0 0 auto !important;
-  width: 100% !important;
-  max-width: none !important;
-  display: flex !important;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-}
-
-/* Spotify leaves these wrappers at zero width inside a shrink-to-fit
-   column; pin them so the controls and progress bar claim real space. */
-.main-nowPlayingBar-center > .player-controls {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  height: auto !important;
-  gap: 1px !important;
-}
-
-.main-nowPlayingBar-center .player-controls__buttons {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: auto !important;
-  min-width: 0 !important;
-  height: auto !important;
-  gap: 14px !important;
-}
-
-.main-nowPlayingBar-center .player-controls__left,
-.main-nowPlayingBar-center .player-controls__right {
-  display: flex !important;
-  align-items: center !important;
-  gap: 14px !important;
-}
-
-.main-nowPlayingBar-center .playback-bar {
-  display: flex !important;
-  align-items: center !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  height: auto !important;
-  gap: 8px !important;
-}
-
-/* Middle slot is the bar itself; Spotify ships it shrink-to-zero. */
-.main-nowPlayingBar-center .playback-bar > *:nth-child(2) {
-  flex: 1 1 auto !important;
-  width: auto !important;
-  min-width: 80px !important;
-}
-
-.main-nowPlayingBar-center .player-controls,
-.main-nowPlayingBar-center > div:first-child {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-
-.main-playButton-PlayButton button,
-.main-playButton-button {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  border-radius: 50% !important;
-  background-color: #ffffff !important;
-  color: #101010 !important;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.main-playButton-PlayButton svg,
-.main-playButton-button svg {
-  width: 14px !important;
-  height: 14px !important;
-}
-
-.main-skipForwardButton-button,
-.main-skipBackButton-button,
-.main-shuffleButton-button,
-.main-repeatButton-button {
-  color: var(--mb-subtext) !important;
-  transition: color 160ms ease, transform 170ms var(--mb-spring) !important;
-}
-
-.main-skipForwardButton-button:hover,
-.main-skipBackButton-button:hover,
-.main-shuffleButton-button:hover,
-.main-repeatButton-button:hover {
-  color: #ffffff !important;
-}
-
-.main-playButton-PlayButton button,
-.main-skipForwardButton-button,
-.main-skipBackButton-button {
-  transition: transform 170ms var(--mb-spring), background-color 160ms ease,
-    color 160ms ease !important;
-  will-change: transform;
-}
-
-.main-playButton-PlayButton button:hover {
-  transform: scale(1.07);
-}
-
-.main-playButton-PlayButton button:active {
-  transform: scale(0.92);
-}
-
-.main-skipForwardButton-button:hover,
-.main-skipBackButton-button:hover {
-  transform: scale(1.12);
-}
-
-.main-skipForwardButton-button:active,
-.main-skipBackButton-button:active {
-  transform: scale(0.9);
-}
-
-.main-skipForwardButton-button svg,
-.main-skipBackButton-button svg {
-  width: 15px !important;
-  height: 15px !important;
-}
-
-/* Progress */
-.playback-bar {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.playback-bar__progress-time-elapsed,
-.playback-bar__progress-time,
-.main-playbackBarRemainingTime-container {
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-  color: var(--mb-misc);
-  min-width: 28px;
-  letter-spacing: 0.2px;
-  flex: 0 0 auto;
-}
-
-.main-playbackBarRemainingTime-container {
-  text-align: right;
-}
-
-.playback-progressbar-container,
-.x-progressBar-progressBarBg {
-  height: 3px !important;
-  border-radius: 2px !important;
-  background-color: rgba(255, 255, 255, 0.14) !important;
-  transition: height 140ms ease;
-}
-
-.x-progressBar-fillColor {
-  background-color: #ffffff !important;
-  border-radius: 2px !important;
-}
-
-.playback-bar:hover .x-progressBar-progressBarBg,
-.playback-progressbar-container:hover .x-progressBar-progressBarBg {
-  height: 5px !important;
-}
-
-.x-progressBar-sliderArea {
-  height: 12px !important;
-}
-
-.x-progressBar-progressBarBg::after {
-  background-color: #ffffff !important;
-}
-
-/* Right: utility icons */
-.main-nowPlayingBar-right {
-  flex: 0 0 auto;
-  min-width: 0;
-  justify-content: flex-end;
   gap: 2px !important;
 }
 
-/* Device picker, miniplayer and fullscreen do not earn their pixels in a
-   780px pill; the rest stay reachable from the window chrome. */
-.main-nowPlayingBar-right [aria-label="Connect to a device"],
-.main-nowPlayingBar-right [data-testid="pip-toggle-button"],
-.main-nowPlayingBar-right [data-testid="fullscreen-mode-button"] {
-  display: none !important;
-}
-
-/* Unlabelled buttons here are third-party extension icons (wavelink, jam).
-   They stay out of the pill so the labelled Spotify controls fit. */
-.main-nowPlayingBar-extraControls > button:not([aria-label]) {
-  display: none !important;
-}
-
-.main-nowPlayingBar-extraControls button,
-.main-nowPlayingBar-right button {
+.Root__now-playing-bar .player-controls button {
   color: var(--mb-subtext) !important;
-  transition: color 160ms ease, transform 160ms var(--mb-spring) !important;
+  background: transparent !important;
+  transition: color 0.15s ease, transform 0.18s var(--mb-spring) !important;
 }
 
-.main-nowPlayingBar-extraControls button:hover,
-.main-nowPlayingBar-right button:hover {
-  color: #ffffff !important;
+.Root__now-playing-bar .player-controls button:hover {
+  color: var(--mb-text) !important;
   transform: scale(1.08);
 }
 
-.main-nowPlayingBar-right .volume-bar__slider-container,
-.main-nowPlayingBar-right .x-progressBar-progressBarBg {
-  height: 3px !important;
+.Root__now-playing-bar .player-controls button:active {
+  transform: scale(0.94);
 }
 
-.main-nowPlayingBar-right .x-progressBar-fillColor {
-  background-color: #ffffff !important;
+.Root__now-playing-bar .main-playButton-PlayButton button,
+.Root__now-playing-bar .main-playButton-PlayButton {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--mb-text) !important;
 }
 
-/* ---------- Search rows ---------- */
+.Root__now-playing-bar .main-playButton-PlayButton button:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  transform: scale(1.04);
+}
 
-/* Drop the "Song" / "Playlist" type pills on search rows; keep the
-   explicit-content marker intact. */
-[data-testid="search-tracks-result"] .main-trackList-rowBadges > .main-tag-container:not([aria-label="Explicit"]),
-.main-trackList-rowBadges > .main-tag-container:not([aria-label="Explicit"]),
-.main-trackList-rowBadges .main-tag-container[data-testid="badge-song"],
-.main-trackList-rowBadges .main-tag-container[data-testid="badge-playlist"] {
+.Root__now-playing-bar .main-playButton-PlayButton svg {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+/* Active shuffle / repeat pick up the accent. */
+.Root__now-playing-bar .player-controls button[aria-checked="true"],
+.Root__now-playing-bar .player-controls button[aria-pressed="true"],
+.Root__now-playing-bar button[data-active="true"] {
+  color: var(--mb-accent) !important;
+}
+
+/* -- Track display -- */
+
+.Root__now-playing-bar .main-nowPlayingBar-left [data-testid="now-playing-widget-v2"] {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 10px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  cursor: pointer;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-left .ls-pill,
+.Root__now-playing-bar .main-nowPlayingBar-left [aria-label="Add to Liked Songs"] {
   display: none !important;
 }
 
-.main-trackList-rowBadges {
-  gap: 4px;
+.Root__now-playing-bar .main-nowPlayingWidget-coverArt,
+.Root__now-playing-bar .main-coverSlotCollapsed-container,
+.Root__now-playing-bar .cover-art,
+.Root__now-playing-bar .cover-art img,
+.Root__now-playing-bar .main-image-image {
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  max-width: 38px !important;
+  max-height: 38px !important;
+  border-radius: 6px !important;
+  object-fit: cover !important;
 }
 
-.main-tag-container {
-  background-color: rgba(255, 255, 255, 0.07) !important;
-  color: var(--mb-subtext) !important;
-  border-radius: 4px !important;
-  font-size: 10px !important;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
+.Root__now-playing-bar .main-nowPlayingBar-left .main-nowPlayingWidget-trackInfo,
+.Root__now-playing-bar .main-nowPlayingBar-left .main-trackInfo-container {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: 260px !important;
+  text-align: left !important;
 }
 
-.main-trackList-row {
-  border-radius: 6px;
-}
-
-.main-trackList-row:hover {
-  background-color: rgba(255, 255, 255, 0.045) !important;
-}
-
-.main-trackList-row--active,
-.main-trackList-row[data-selected="true"] {
-  background-color: rgba(255, 255, 255, 0.07) !important;
-}
-
-/* ---------- Right sidebar / Now Playing panel ---------- */
-
-.Root__right-sidebar .main-nowPlayingView-nowPlayingWidget,
-.Root__right-sidebar .main-nowPlayingView-trackInfo,
-.Root__right-sidebar .main-trackInfo-container,
-.Root__right-sidebar [data-testid="now-playing-widget"] {
+.Root__now-playing-bar .main-nowPlayingBar-left .main-trackInfo-overlay {
+  overflow: hidden !important;
   min-width: 0 !important;
 }
 
-.Root__right-sidebar .main-nowPlayingView-nowPlayingWidget > div,
-.Root__right-sidebar .main-nowPlayingView-trackInfo > div {
-  min-width: 0;
-}
-
-.Root__right-sidebar .main-nowPlayingView-trackInfo-name,
-.Root__right-sidebar .main-nowPlayingView-trackInfo-artists,
-.Root__right-sidebar .main-trackInfo-name,
-.Root__right-sidebar .main-trackInfo-artists,
-.Root__right-sidebar [data-testid="context-item-info-title"],
-.Root__right-sidebar [data-testid="context-item-info-subtitles"] {
-  min-width: 0 !important;
+.Root__now-playing-bar .main-trackInfo-name a,
+.Root__now-playing-bar .main-trackInfo-name {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1.3 !important;
+  color: var(--mb-text) !important;
+  white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
+}
+
+.Root__now-playing-bar .main-trackInfo-artists a,
+.Root__now-playing-bar .main-trackInfo-artists {
+  font-size: 11.5px !important;
+  line-height: 1.3 !important;
+  color: var(--mb-subtext) !important;
   white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
 }
 
-.Root__right-sidebar .main-nowPlayingView-trackInfo-name a,
-.Root__right-sidebar .main-trackInfo-name a {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* -- Integrated progress line -- */
+
+.Root__now-playing-bar .playback-bar {
+  position: absolute !important;
+  left: 10px !important;
+  right: 10px !important;
+  bottom: 4px !important;
+  display: block !important;
+  width: auto !important;
+  height: 8px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: visible !important;
 }
 
-.Root__right-sidebar .main-nowPlayingView-actions,
-.Root__right-sidebar .main-nowPlayingView-nowPlayingWidget > button,
-.Root__right-sidebar .main-nowPlayingView-nowPlayingWidget > div > button {
-  flex-shrink: 0 !important;
+.Root__now-playing-bar .playback-bar__progress-time-elapsed,
+.Root__now-playing-bar .playback-bar__progress-time,
+.Root__now-playing-bar .main-playbackBarRemainingTime-container,
+.Root__now-playing-bar .playback-bar .encore-text,
+.Root__now-playing-bar .playback-bar .encore-text-marginal {
+  display: none !important;
 }
 
-.Root__right-sidebar .main-nowPlayingView-section {
-  border-top: 1px solid var(--mb-hairline);
-  padding-top: 12px;
+.Root__now-playing-bar .playback-bar .progress-bar,
+.Root__now-playing-bar .playback-bar > *:nth-child(2) {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 8px !important;
+  display: flex !important;
+  align-items: center !important;
+  padding: 0 !important;
 }
 
-/* Spotify tints these cards with the raw cover colour (a dark red here reads
-   as a warning banner). Flatten them onto the panel surface. */
-.Root__right-sidebar .main-nowPlayingView-section[style*="background"] {
-  background-color: rgba(255, 255, 255, 0.035) !important;
-  border-radius: 8px !important;
-  border-top: 1px solid var(--mb-hairline) !important;
+.Root__now-playing-bar .playback-bar .x-progressBar-progressBarBg,
+.Root__now-playing-bar .playback-bar [data-testid="progress-bar-background"] {
+  height: 2px !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  transition: height 0.16s ease;
 }
 
-.Root__right-sidebar .main-nowPlayingView-coverArt {
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-/* Right panel bottom fade */
-.Root__right-sidebar {
-  position: relative;
-}
-
-.Root__right-sidebar::after {
-  content: "";
+/* Interpolated overlay drawn from --mb-progress (set by the rAF loop).
+   It sits exactly over Spotify's track so seeking still works underneath. */
+.mb-progress {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 22px;
+  left: 10px;
+  right: 10px;
+  bottom: 4px;
+  z-index: 2;
+  height: 2px;
+  border-radius: 999px;
   pointer-events: none;
-  background-image: linear-gradient(to top, var(--mb-sidebar), transparent);
+  background: linear-gradient(
+    to right,
+    var(--mb-accent) 0,
+    var(--mb-accent) var(--mb-progress, 0%),
+    rgba(255, 255, 255, 0.16) var(--mb-progress, 0%),
+    rgba(255, 255, 255, 0.16) 100%
+  );
+  transition: height 0.16s ease;
 }
 
-/* ---------- Sidebar ---------- */
-
-.main-yourLibraryX-header {
-  padding-top: 4px;
+.Root__now-playing-bar aside.main-nowPlayingBar-container:hover .mb-progress {
+  height: 4px;
 }
 
-.main-yourLibraryX-navLink {
-  border-radius: 6px;
+.Root__now-playing-bar .playback-bar:hover .x-progressBar-progressBarBg,
+.Root__now-playing-bar .playback-bar:hover [data-testid="progress-bar-background"] {
+  height: 4px !important;
 }
 
-.main-yourLibraryX-navLink:hover {
-  background-color: rgba(255, 255, 255, 0.045) !important;
+.Root__now-playing-bar .playback-bar .x-progressBar-fillColor,
+.Root__now-playing-bar .playback-bar [data-testid="progress-bar-fill"] {
+  background: var(--mb-accent) !important;
+  border-radius: 999px !important;
 }
 
-.main-yourLibraryX-listItem {
-  border-radius: 6px;
+.Root__now-playing-bar .playback-bar [data-testid="progress-bar-handle"] {
+  width: 10px !important;
+  height: 10px !important;
+  background: #fff !important;
+  border-radius: 50% !important;
+  opacity: 0;
+  transition: opacity 0.14s ease;
 }
 
-.main-yourLibraryX-listItem:hover {
-  background-color: rgba(255, 255, 255, 0.04) !important;
+.Root__now-playing-bar .playback-bar:hover [data-testid="progress-bar-handle"] {
+  opacity: 1;
 }
 
-/* ---------- Home ---------- */
+/* -- Utilities -- */
 
-/* Apple Music / BitChord read: no chip rail, editorial spacing, section
-   titles that carry weight, art-first cards with a hover-lift play button. */
+.Root__now-playing-bar .main-nowPlayingBar-extraControls {
+  display: flex !important;
+  align-items: center;
+  gap: 2px !important;
+}
+
+/* The stock utility row carries device pickers, PiP, fullscreen and jam
+   buttons that BitChord does not show. Only our own buttons and the
+   volume affordance survive. */
+.Root__now-playing-bar .main-nowPlayingBar-extraControls > * {
+  display: none !important;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-extraControls > .mb-pill-btn,
+.Root__now-playing-bar .main-nowPlayingBar-extraControls > .main-nowPlayingBar-volumeBar {
+  display: flex !important;
+}
+
+.mb-pill-btn {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: var(--mb-subtext) !important;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease,
+    transform 0.18s var(--mb-spring) !important;
+}
+
+.mb-pill-btn:hover {
+  color: var(--mb-text) !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+  transform: scale(1.06);
+}
+
+.mb-pill-btn:active {
+  transform: scale(0.94);
+}
+
+.mb-pill-btn.is-liked {
+  color: var(--mb-accent) !important;
+}
+
+.mb-pill-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-extraControls button,
+.Root__now-playing-bar .main-nowPlayingBar-extraControls [role="button"] {
+  color: var(--mb-subtext) !important;
+  transition: color 0.15s ease, transform 0.18s var(--mb-spring) !important;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-extraControls button:hover {
+  color: var(--mb-text) !important;
+  transform: scale(1.06);
+}
+
+.Root__now-playing-bar [aria-label="Connect to a device"],
+.Root__now-playing-bar [data-testid="pip-toggle-button"],
+.Root__now-playing-bar [data-testid="fullscreen-mode-button"] {
+  display: none !important;
+}
+
+/* Volume slider lives behind the speaker icon. */
+.Root__now-playing-bar .main-nowPlayingBar-volumeBar {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-volumeBar > div {
+  width: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  transition: width 0.2s var(--mb-spring), opacity 0.2s ease;
+}
+
+.Root__now-playing-bar .main-nowPlayingBar-volumeBar:hover > div {
+  width: 82px !important;
+  opacity: 1;
+}
+
+/* ---------- Search / browse / library pages ---------- */
 
 .Root__main-view .main-home-filterChipsContainer,
 .Root__main-view .main-home-filterChipsSection {
   display: none !important;
 }
 
-/* The 256px header is a gradient backdrop, not content. With the chip rail
-   gone it would wash the first shelf, so it collapses to nothing. */
 .Root__main-view .main-home-homeHeader {
   height: 0 !important;
   min-height: 0 !important;
   background: none !important;
   background-image: none !important;
-}
-
-.Root__main-view .main-gridContainer-homepageContent {
-  padding: 26px 40px 64px !important;
-  gap: 40px 32px !important;
-  max-width: 1680px !important;
-}
-
-.Root__main-view .main-gridContainer-homepageContent > section {
-  margin: 0 !important;
-}
-
-/* -- Shortcut tiles (top four) -- */
-
-.Root__main-view [data-testid="shortcut-background"] {
-  border-radius: 10px !important;
-  background-color: rgba(255, 255, 255, 0.045) !important;
-  transition: background-color 0.18s ease !important;
-}
-
-.Root__main-view .view-homeShortcutsGrid-shortcut:hover [data-testid="shortcut-background"] {
-  background-color: rgba(255, 255, 255, 0.09) !important;
-}
-
-.Root__main-view .view-homeShortcutsGrid-imageHolder,
-.Root__main-view .view-homeShortcutsGrid-imageContainer,
-.Root__main-view .view-homeShortcutsGrid-imageWrapper,
-.Root__main-view .view-homeShortcutsGrid-image {
-  border-radius: 8px !important;
-}
-
-.Root__main-view .view-homeShortcutsGrid-nameWrapper a {
-  font-size: 15px !important;
-  font-weight: 600 !important;
-  letter-spacing: -0.01em;
-}
-
-.Root__main-view .view-homeShortcutsGrid-trailingOverlay {
-  opacity: 0;
-  transition: opacity 0.18s ease;
-}
-
-.Root__main-view .view-homeShortcutsGrid-shortcut:hover .view-homeShortcutsGrid-trailingOverlay,
-.Root__main-view .view-homeShortcutsGrid-shortcut:focus-within .view-homeShortcutsGrid-trailingOverlay {
-  opacity: 1;
-}
-
-/* -- Section headers -- */
-
-.Root__main-view .main-gridContainer-homeRegularDensityCarouselShelf > [data-encore-id="listRow"],
-.Root__main-view .main-shelf-shelf > [data-encore-id="listRow"] {
-  padding: 0 0 16px !important;
-  min-height: 0 !important;
-}
-
-/* The list-row header splits title and "Show all" across two columns; the
-   title column must claim the space or long names wrap onto a second line. */
-.Root__main-view .main-gridContainer-homeRegularDensityCarouselShelf > [data-encore-id="listRow"] .e-101111-legacy-list-row__column,
-.Root__main-view .main-shelf-shelf > [data-encore-id="listRow"] .e-101111-legacy-list-row__column {
-  flex: 1 1 auto !important;
-  min-width: 0 !important;
-}
-
-.Root__main-view .main-gridContainer-homeRegularDensityCarouselShelf > [data-encore-id="listRow"] .e-101111-legacy-list-row__slot,
-.Root__main-view .main-shelf-shelf > [data-encore-id="listRow"] .e-101111-legacy-list-row__slot {
-  flex: 0 0 auto !important;
-}
-
-/* Editorial shelves stack an 11px overline above the section title. The
-   overline is also tagged listRowTitle, so it needs its own scale. */
-.Root__main-view p[data-encore-id="listRowTitle"] {
-  font-size: 11px !important;
-  line-height: 1.3 !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.08em !important;
-  text-transform: uppercase !important;
-  color: var(--mb-misc) !important;
-  margin: 0 0 3px !important;
-  white-space: nowrap !important;
-}
-
-.Root__main-view h1[data-encore-id="listRowTitle"],
-.Root__main-view h2[data-encore-id="listRowTitle"] {
-  font-size: 23px !important;
-  line-height: 1.15 !important;
-  font-weight: 700 !important;
-  letter-spacing: -0.028em !important;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  color: var(--mb-text) !important;
-  margin: 0 !important;
-}
-
-.Root__main-view [data-encore-id="listRowTitle"] a,
-.Root__main-view [data-encore-id="listRowTitle"] a span {
-  color: inherit !important;
-  white-space: nowrap !important;
-}
-
-.Root__main-view [data-encore-id="listRow"] [data-encore-id="text"] {
-  font-size: 12px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.01em;
-  color: var(--mb-misc) !important;
-  transition: color 0.16s ease;
-}
-
-.Root__main-view [data-encore-id="listRow"] a:hover [data-encore-id="text"] {
-  color: var(--mb-text) !important;
-}
-
-/* -- Cards -- */
-
-.Root__main-view .main-card-cardContainer {
-  padding: 0 !important;
-  border-radius: 12px;
-  background: transparent !important;
-}
-
-.Root__main-view .main-card-imageContainer,
-.Root__main-view .main-cardImage-imageWrapper {
-  border-radius: 10px !important;
-  overflow: hidden !important;
-}
-
-.Root__main-view .main-cardImage-imageWrapper {
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38) !important;
-}
-
-.Root__main-view .main-cardImage-image {
-  border-radius: 10px !important;
-  transition: transform 0.38s var(--mb-spring), filter 0.38s ease !important;
-}
-
-.Root__main-view .main-card-cardContainer:hover .main-cardImage-image {
-  transform: scale(1.035);
-  filter: brightness(0.92);
-}
-
-.Root__main-view .main-card-PlayButtonContainer {
-  opacity: 0;
-  transform: translateY(8px);
-  transition: opacity 0.2s ease, transform 0.3s var(--mb-spring);
-}
-
-.Root__main-view .main-card-cardContainer:hover .main-card-PlayButtonContainer,
-.Root__main-view .main-card-cardContainer:focus-within .main-card-PlayButtonContainer {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.Root__main-view .main-card-cardContainer .main-card-cardTitleLink {
-  display: block;
-  margin-top: 10px;
-}
-
-.Root__main-view [data-encore-id="cardTitle"] {
-  font-size: 14px !important;
-  line-height: 1.35 !important;
-  font-weight: 600 !important;
-  letter-spacing: -0.008em;
-  color: var(--mb-text) !important;
-}
-
-.Root__main-view [data-encore-id="cardSubtitle"] {
-  margin-top: 2px;
-  font-size: 12.5px !important;
-  line-height: 1.35 !important;
-  color: var(--mb-subtext) !important;
-  opacity: 0.82;
-}
-
-/* ---------- Clutter ---------- */
-
-/* Podcast / audiobook entry points in the library rail */
-.main-yourLibraryX-entryPoints > *:has([aria-label="Podcasts"]),
-.main-yourLibraryX-entryPoints > *:has([aria-label="Audiobooks"]) {
-  display: none !important;
-}
-
-/* Merch, live events, upsell banners and premium prompts */
-[data-testid="merch-card"],
-[data-testid="live-event-card"],
-[data-testid="podcast-upsell"],
-[data-testid="premium-upsell"],
-[data-testid="upgrade-button"],
-[aria-label="Live Events"],
-[aria-label="Merch"],
-.main-liveEventCard-container,
-.main-upsellBanner,
-.main-home-homeHeader > .main-upsellBanner {
-  display: none !important;
-}
-
-/* "Made for you" style podcast shelves on Home */
-[data-testid="home-page"] section:has([data-testid="podcast-card"]):not(:has([data-testid="tracklist-row"])) {
-  display: none !important;
 }
 
 /* ---------- Type ---------- */
@@ -885,46 +551,788 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
-.main-entityHeader-title h1,
-.main-entityHeader-title {
-  letter-spacing: -0.02em;
-}
-
 /* ---------- Motion preferences ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .main-playButton-PlayButton button,
-  .main-skipForwardButton-button,
-  .main-skipBackButton-button,
-  .main-nowPlayingBar-extraControls button {
-    transition: none !important;
-  }
-
-  .main-playButton-PlayButton button:hover,
-  .main-skipForwardButton-button:hover,
-  .main-skipBackButton-button:hover {
-    transform: none !important;
+  * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
   }
 }
 
-/* ---------- Narrow windows ---------- */
+/* ============================================================
+   BitChord shell — rail, home, sheet
+   ============================================================ */
 
-@media (max-width: 980px) {
-  .Root__now-playing-bar {
-    width: calc(100% - 8px) !important;
-  }
+/* ---------- Rail ---------- */
 
-  .main-nowPlayingBar-center {
-    flex-basis: 360px;
-  }
+.mb-rail {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 10px 8px 6px;
+  box-sizing: border-box;
 }
 
-@media (max-width: 760px) {
-  .Root__now-playing-bar {
-    padding: 0 10px !important;
-  }
+.mb-rail-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px 16px;
+  color: var(--mb-text);
+}
 
-  .main-nowPlayingBar-right {
-    flex-basis: auto;
-  }
+.mb-rail-mark {
+  display: flex;
+  color: var(--mb-accent);
+}
+
+.mb-rail-wordmark {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.mb-rail-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 8px;
+}
+
+.mb-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mb-subtext);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.mb-rail-item:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--mb-text);
+}
+
+.mb-rail-item.is-active {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--mb-text);
+}
+
+.mb-rail-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--mb-muted);
+}
+
+.mb-rail-item.is-active .mb-rail-icon,
+.mb-rail-item:hover .mb-rail-icon {
+  color: var(--mb-accent);
+}
+
+.mb-rail-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mb-rail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 0 10px;
+}
+
+.mb-rail-group {
+  padding: 10px 0 4px;
+}
+
+.mb-rail-group-title {
+  padding: 0 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mb-muted);
+}
+
+.mb-rail-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mb-rail-empty {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--mb-muted);
+}
+
+.mb-rail-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 9px 6px 2px;
+  border-top: 1px solid var(--mb-hairline);
+}
+
+.mb-rail-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mb-rail-avatar {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #26262a;
+}
+
+.mb-rail-username {
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--mb-subtext);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mb-rail-settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mb-muted);
+  cursor: pointer;
+}
+
+.mb-rail-settings:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--mb-text);
+}
+
+/* ---------- Home ---------- */
+
+.Root__main-view {
+  position: relative;
+}
+
+.mb-home {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background-color: var(--mb-main);
+  overflow: hidden;
+}
+
+.Root__main-view:has(.mb-home) .main-view-container {
+  visibility: hidden;
+}
+
+.mb-home-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Bottom pad clears the floating pill so the last shelf row
+     can scroll fully into view. */
+  padding: 26px 36px 108px;
+  box-sizing: border-box;
+}
+
+.mb-home-greeting {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--mb-text);
+}
+
+.mb-home-sub {
+  margin-top: 5px;
+  font-size: 13px;
+  color: var(--mb-muted);
+}
+
+.mb-section {
+  margin-top: 34px;
+}
+
+.mb-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.mb-sec-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--mb-text);
+}
+
+.mb-sec-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mb-muted);
+  cursor: pointer;
+}
+
+.mb-sec-more:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--mb-text);
+}
+
+.mb-grid4 {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(4, 54px);
+  grid-auto-columns: 300px;
+  gap: 4px 20px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+
+.mb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 54px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.mb-row:hover {
+  background-color: rgba(255, 255, 255, 0.055);
+}
+
+.mb-row-art {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #202024;
+}
+
+.mb-row-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mb-row-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.mb-row:hover .mb-row-play {
+  opacity: 1;
+}
+
+.mb-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mb-row-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--mb-text);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.mb-row-title > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-explicit {
+  flex: 0 0 auto;
+  padding: 2px 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #d8d8dc;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mb-row-sub {
+  font-size: 12px;
+  color: var(--mb-subtext);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-empty {
+  padding: 12px 2px;
+  font-size: 13px;
+  color: var(--mb-muted);
+}
+
+/* ---------- Shelf ---------- */
+
+.mb-shelf-wrap {
+  position: relative;
+}
+
+.mb-shelf {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 6px;
+}
+
+.mb-card {
+  flex: 0 0 185px;
+  width: 185px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mb-card-art {
+  position: relative;
+  width: 185px;
+  height: 185px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #202024;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.mb-card-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.4s var(--mb-spring);
+}
+
+.mb-card:hover .mb-card-art img {
+  transform: scale(1.04);
+}
+
+.mb-card-play {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(20, 20, 22, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.2s ease, transform 0.24s var(--mb-spring);
+}
+
+.mb-card:hover .mb-card-play {
+  opacity: 1;
+  transform: none;
+}
+
+.mb-card-title {
+  margin-top: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mb-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-card-sub {
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--mb-subtext);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-shelf-next {
+  position: absolute;
+  right: 2px;
+  top: 74px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(34, 34, 38, 0.8);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.mb-shelf-wrap:hover .mb-shelf-next {
+  opacity: 1;
+}
+
+/* ---------- Now playing sheet ---------- */
+
+.mb-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a0a0b;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.32s var(--mb-spring);
+}
+
+.mb-sheet.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mb-sheet-backdrop {
+  position: absolute;
+  inset: -14%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(90px) saturate(140%);
+  transform: scale(1.2);
+  opacity: 0.38;
+  transition: background-image 0.9s ease;
+}
+
+.mb-sheet-close {
+  position: absolute;
+  top: 22px;
+  right: 24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mb-subtext);
+  cursor: pointer;
+}
+
+.mb-sheet-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--mb-text);
+}
+
+.mb-sheet-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 56px;
+  width: min(1080px, 88vw);
+  transform: translateY(18px) scale(0.98);
+  transition: transform 0.42s var(--mb-spring);
+}
+
+.mb-sheet.is-open .mb-sheet-inner {
+  transform: none;
+}
+
+.mb-sheet-left {
+  flex: 0 0 320px;
+  width: 320px;
+}
+
+.mb-sheet-art {
+  width: 320px;
+  height: 320px;
+  border-radius: 14px;
+  background-color: #202024;
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  transition: transform 0.5s var(--mb-spring), box-shadow 0.5s var(--mb-spring);
+}
+
+.mb-sheet-art:not([style*="url("]) {
+  background-image: linear-gradient(160deg, #2a2a30, #17171a);
+}
+
+.mb-sheet.is-paused .mb-sheet-art {
+  transform: scale(0.92);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+
+.mb-sheet-title {
+  margin-top: 22px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--mb-text);
+}
+
+.mb-sheet-artist {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--mb-subtext);
+}
+
+.mb-sheet-right {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mb-sheet-lyrics {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 64vh;
+  overflow-y: auto;
+  padding: 30px 8px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+}
+
+.mb-lyric-line {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
+  color: rgba(255, 255, 255, 0.4);
+  cursor: pointer;
+  transform-origin: left center;
+  transition: color 0.3s ease, transform 0.3s var(--mb-spring);
+}
+
+.mb-lyric-line:hover {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.mb-lyric-line.is-past {
+  color: rgba(255, 255, 255, 0.52);
+}
+
+.mb-lyric-line.is-active {
+  color: #fff;
+  transform: scale(1.02);
+}
+
+.mb-lyric-empty {
+  font-size: 14px;
+  color: var(--mb-muted);
+}
+
+/* ---------- Queue drawer ---------- */
+
+.mb-queue {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 38;
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-width: 86vw;
+  height: 100%;
+  padding: 22px 16px 18px;
+  box-sizing: border-box;
+  background: rgba(24, 24, 27, 0.94);
+  border-left: 1px solid var(--mb-hairline);
+  -webkit-backdrop-filter: blur(30px) saturate(150%);
+  backdrop-filter: blur(30px) saturate(150%);
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.5);
+  transform: translateX(105%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.34s var(--mb-spring), opacity 0.24s ease;
+}
+
+.mb-queue.is-open {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mb-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 14px;
+}
+
+.mb-queue-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--mb-text);
+}
+
+.mb-queue-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--mb-subtext);
+  cursor: pointer;
+}
+
+.mb-queue-close:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: var(--mb-text);
+}
+
+.mb-queue-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 10px;
+}
+
+.mb-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.mb-queue-row:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.mb-queue-row.is-now .mb-queue-name {
+  color: var(--mb-accent);
+}
+
+.mb-queue-art {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #202024;
+}
+
+.mb-queue-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mb-queue-text {
+  min-width: 0;
+}
+
+.mb-queue-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mb-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-queue-sub {
+  font-size: 11.5px;
+  color: var(--mb-subtext);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-queue-empty {
+  padding: 10px 8px;
+  font-size: 13px;
+  color: var(--mb-muted);
+}
+
+html.mb-sheet-open {
+  overflow: hidden;
 }
