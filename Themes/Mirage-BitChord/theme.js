@@ -508,6 +508,40 @@
     syncRailActive(rail);
   }
 
+  function fetchPlaylistList() {
+    var platform = window.Spicetify && Spicetify.Platform;
+    if (!platform) return Promise.resolve([]);
+
+    var read = function (api, args) {
+      if (!api || typeof api.getContents !== "function") return Promise.resolve([]);
+      return Promise.resolve(api.getContents(args))
+        .then(function (contents) {
+          var items = (contents && contents.items) || [];
+          return items
+            .filter(function (item) {
+              return item && item.type === "playlist" && item.name;
+            })
+            .map(function (item) {
+              return { name: item.name, path: uriToPath(item.uri) };
+            })
+            .filter(function (item) {
+              return item.path && item.name.toLowerCase() !== "playlist";
+            });
+        })
+        .catch(function () {
+          return [];
+        });
+    };
+
+    /* RootlistAPI is the canonical rootlist but answers empty for a beat
+       after boot; LibraryAPI still has the same playlists, so one is a
+       live fallback for the other. */
+    return read(platform.RootlistAPI, {}).then(function (items) {
+      if (items.length) return items;
+      return read(platform.LibraryAPI, {});
+    });
+  }
+
   function fillPlaylists(rail) {
     var target = rail.querySelector(".mb-rail-dynamic .mb-rail-group-items");
     if (!target) return;
@@ -528,39 +562,22 @@
       return;
     }
 
-    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.RootlistAPI;
-    if (!api || typeof api.getContents !== "function") {
+    var attempt = fillPlaylists.tries || 0;
+    fetchPlaylistList().then(function (items) {
+      if (items.length) {
+        state.playlists = items;
+        render(items);
+        return;
+      }
+      if (attempt < 6 && target.isConnected) {
+        fillPlaylists.tries = attempt + 1;
+        setTimeout(function () {
+          if (target.isConnected && !state.playlists.length) fillPlaylists(rail);
+        }, 700 + attempt * 350);
+        return;
+      }
       render([]);
-      return;
-    }
-
-    Promise.resolve(api.getContents({}, {}))
-      .then(function (contents) {
-        var items = (contents && contents.items) || [];
-        state.playlists = items
-          .filter(function (item) {
-            return item && item.type === "playlist" && item.name;
-          })
-          .map(function (item) {
-            return { name: item.name, path: uriToPath(item.uri) };
-          })
-          .filter(function (item) {
-            return item.path && item.name.toLowerCase() !== "playlist";
-          });
-        render(state.playlists);
-        /* RootlistAPI answers empty for a beat after boot; keep asking
-           while the rail is still mounted and still showing nothing. */
-        var tries = fillPlaylists.tries || 0;
-        if (!state.playlists.length && tries < 6 && target.isConnected) {
-          fillPlaylists.tries = tries + 1;
-          setTimeout(function () {
-            if (target.isConnected && !state.playlists.length) fillPlaylists(rail);
-          }, 1200);
-        }
-      })
-      .catch(function () {
-        render([]);
-      });
+    });
   }
 
   function syncRailActive(rail) {
@@ -611,7 +628,9 @@
           seen[track.uri] = true;
           out.push(track);
         }
-        recentCache = out;
+        /* A cold client answers empty for a beat; never freeze that in
+           the cache or the shelf can never recover. */
+        if (out.length) recentCache = out;
         return out;
       })
       .catch(function () {
@@ -636,7 +655,7 @@
           seen[track.uri] = true;
           out.push(track);
         }
-        picksCache = out;
+        if (out.length) picksCache = out;
         return out;
       })
       .catch(function () {
@@ -646,39 +665,79 @@
 
   function fetchShelves() {
     if (shelfCache) return Promise.resolve(shelfCache);
-    var api = window.Spicetify && Spicetify.Platform && Spicetify.Platform.RootlistAPI;
-    if (!api || typeof api.getContents !== "function") {
-      return Promise.resolve([]);
-    }
-    return Promise.resolve(api.getContents({}))
-      .then(function (res) {
-        var items = (res && res.items) || [];
-        var out = [];
-        var seen = {};
-        for (var i = 0; i < items.length && out.length < 14; i++) {
-          var item = items[i];
-          if (!item || item.type !== "playlist" || !item.name) continue;
-          var path = uriToPath(item.uri);
-          if (!path || seen[path]) continue;
-          seen[path] = true;
-          var owner = (item.owner && (item.owner.name || item.owner.username)) || "";
-          /* Spotify sometimes returns the base62 account id instead of a
-             display name; show a clean label rather than the hash. */
-          if (!owner || /^[a-z0-9]{16,}$/.test(owner)) owner = "Playlist";
-          out.push({
-            uri: item.uri,
-            path: path,
-            name: item.name,
-            subtitle: owner,
-            image: firstImage(item.images),
-          });
+    var platform = window.Spicetify && Spicetify.Platform;
+    if (!platform) return Promise.resolve([]);
+
+    var pick = function (items, out, seen) {
+      for (var i = 0; i < items.length && out.length < 14; i++) {
+        var item = items[i];
+        if (!item || item.type !== "playlist" || !item.name) continue;
+        var path = uriToPath(item.uri);
+        if (!path || seen[path]) continue;
+        seen[path] = true;
+        var owner = (item.owner && (item.owner.name || item.owner.username)) || "";
+        /* Spotify sometimes returns the base62 account id instead of a
+           display name; show a clean label rather than the hash. */
+        if (!owner || /^[a-z0-9]{16,}$/.test(owner)) owner = "Playlist";
+        out.push({
+          uri: item.uri,
+          path: path,
+          name: item.name,
+          subtitle: owner,
+          image: firstImage(item.images),
+        });
+      }
+      return out;
+    };
+
+    var read = function (api, args, out, seen) {
+      if (!api || typeof api.getContents !== "function") return Promise.resolve(out);
+      return Promise.resolve(api.getContents(args))
+        .then(function (res) {
+          return pick((res && res.items) || [], out, seen);
+        })
+        .catch(function () {
+          return out;
+        });
+    };
+
+    var seen = {};
+    return read(platform.RootlistAPI, {}, [], seen).then(function (out) {
+      if (out.length) return out;
+      return read(platform.LibraryAPI, {}, out, seen);
+    }).then(function (out) {
+      if (out.length) shelfCache = out;
+      return out;
+    });
+  }
+
+  /* Platform lists answer empty for a beat after boot. Retry on a bounded
+     backoff and only settle on the empty state when the data truly never
+     arrives. */
+  var RETRY_DELAYS = [600, 1400, 2400, 3600];
+
+  function mountWhenReady(mount, fetcher, build, onEmpty) {
+    var attempt = 0;
+    var run = function () {
+      if (!mount.isConnected) return;
+      var settle = function (items) {
+        if (!mount.isConnected) return;
+        if (items && items.length) {
+          mount.appendChild(build(items));
+          return;
         }
-        shelfCache = out;
-        return out;
-      })
-      .catch(function () {
-        return [];
+        if (attempt < RETRY_DELAYS.length) {
+          setTimeout(run, RETRY_DELAYS[attempt]);
+          attempt += 1;
+          return;
+        }
+        onEmpty();
+      };
+      Promise.resolve(fetcher()).then(settle, function () {
+        settle([]);
       });
+    };
+    run();
   }
 
   /* ============================================================
@@ -875,45 +934,32 @@
     scroll.appendChild(picksMount);
     scroll.appendChild(shelfMount);
 
+    /* Every platform list can answer empty while the client warms up.
+       Each mount retries on a bounded backoff and drops itself only when
+       the data really never arrives. */
     var seen = {};
-    fetchRecent()
-      .then(function (tracks) {
-        tracks.forEach(function (track) {
-          if (track && track.uri) seen[track.uri] = true;
-        });
-        if (!tracks.length) {
-          recentMount.remove();
-          return;
-        }
-        recentMount.appendChild(compactSection("Recently Played", tracks, "/recently-played"));
-      })
-      .catch(function () {
-        recentMount.remove();
+    mountWhenReady(recentMount, fetchRecent, function (tracks) {
+      tracks.forEach(function (track) {
+        if (track && track.uri) seen[track.uri] = true;
       });
+      return compactSection("Recently Played", tracks, "/recently-played");
+    }, function () {
+      recentMount.remove();
+    });
 
-    fetchPicks(seen)
-      .then(function (tracks) {
-        if (!tracks.length) {
-          picksMount.remove();
-          return;
-        }
-        picksMount.appendChild(compactSection("Quick picks", tracks, "/collection/tracks"));
-      })
-      .catch(function () {
-        picksMount.remove();
-      });
+    mountWhenReady(picksMount, function () {
+      return fetchPicks(seen);
+    }, function (tracks) {
+      return compactSection("Quick picks", tracks, "/collection/tracks");
+    }, function () {
+      picksMount.remove();
+    });
 
-    fetchShelves()
-      .then(function (items) {
-        if (!items.length) {
-          shelfMount.remove();
-          return;
-        }
-        shelfMount.appendChild(shelfSection("Listen again", items, "/collection/playlists"));
-      })
-      .catch(function () {
-        shelfMount.remove();
-      });
+    mountWhenReady(shelfMount, fetchShelves, function (items) {
+      return shelfSection("Listen again", items, "/collection/playlists");
+    }, function () {
+      shelfMount.remove();
+    });
   }
 
   function syncHome() {
@@ -966,7 +1012,7 @@
             addedAt: item.addedAt || "",
           });
         }
-        albumsCache = out;
+        if (out.length) albumsCache = out;
         return out;
       })
       .catch(function () {
@@ -1055,63 +1101,35 @@
     };
 
     if (spec.kind === "recent") {
-      fetchRecent()
-        .then(function (tracks) {
-          if (!tracks.length) {
-            empty("Nothing played yet.");
-            return;
-          }
-          mount.appendChild(trackGrid(tracks));
-          syncPlayingRows();
-        })
-        .catch(function () {
-          empty("Nothing played yet.");
-        });
+      mountWhenReady(mount, fetchRecent, function (tracks) {
+        var grid = trackGrid(tracks);
+        syncPlayingRows();
+        return grid;
+      }, function () {
+        empty("Nothing played yet.");
+      });
       return;
     }
 
     if (spec.kind === "albums") {
-      fetchAlbums()
-        .then(function (albums) {
-          if (!albums.length) {
-            empty("No albums saved yet.");
-            return;
-          }
-          mount.appendChild(cardGrid(albums));
-        })
-        .catch(function () {
-          empty("No albums saved yet.");
-        });
+      mountWhenReady(mount, fetchAlbums, cardGrid, function () {
+        empty("No albums saved yet.");
+      });
       return;
     }
 
     if (spec.kind === "artists") {
-      fetchAlbums()
-        .then(function (albums) {
-          var artists = artistsFromAlbums(albums);
-          if (!artists.length) {
-            empty("No artists saved yet.");
-            return;
-          }
-          mount.appendChild(cardGrid(artists));
-        })
-        .catch(function () {
-          empty("No artists saved yet.");
-        });
+      mountWhenReady(mount, function () {
+        return fetchAlbums().then(artistsFromAlbums);
+      }, cardGrid, function () {
+        empty("No artists saved yet.");
+      });
       return;
     }
 
-    fetchShelves()
-      .then(function (items) {
-        if (!items.length) {
-          empty("No playlists yet.");
-          return;
-        }
-        mount.appendChild(cardGrid(items));
-      })
-      .catch(function () {
-        empty("No playlists yet.");
-      });
+    mountWhenReady(mount, fetchShelves, cardGrid, function () {
+      empty("No playlists yet.");
+    });
   }
 
   function syncOwnedViews() {
@@ -1564,8 +1582,17 @@
       if (duration > 0) value = Math.min(value, duration);
 
       var pct = duration > 0 ? (value / duration) * 100 : 0;
-      /* One compositor-only write per frame. Nothing else re-renders. */
-      document.documentElement.style.setProperty("--mb-progress", pct.toFixed(2) + "%");
+      /* 10 Hz is invisible on a 2px bar and keeps the frosted pill from
+         repainting every frame; the fill itself is a composited scaleX. */
+      if (!state.progressStamp || now - state.progressStamp >= 100) {
+        state.progressStamp = now;
+        var carrier = document.querySelector(
+          ".Root__now-playing-bar aside.main-nowPlayingBar-container"
+        );
+        if (carrier) {
+          carrier.style.setProperty("--mb-progress-ratio", (pct / 100).toFixed(4));
+        }
+      }
 
       var sheet = state.sheet;
       var second = Math.floor(value / 1000);
@@ -2343,6 +2370,46 @@
     }
   }
 
+  /* Encore grabs focus again while the browse grid paints, so landing on
+     /search takes a few short attempts. Any real user input cancels the
+     watchdog immediately. */
+  function focusSearchField(field) {
+    var timers = state.searchFocusTimers || [];
+    timers.forEach(clearTimeout);
+    state.searchFocusTimers = timers = [];
+
+    var stop = function () {
+      timers.forEach(clearTimeout);
+      state.searchFocusTimers = [];
+      document.removeEventListener("pointerdown", stop, true);
+      document.removeEventListener("keydown", stop, true);
+    };
+
+    [0, 350, 800, 1500, 2400].forEach(function (delay) {
+      timers.push(
+        setTimeout(function () {
+          if (currentPath() !== "/search" || !field.isConnected) {
+            stop();
+            return;
+          }
+          var active = document.activeElement;
+          if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable)) {
+            return;
+          }
+          if (active && active.closest && active.closest(".mb-search")) return;
+          try {
+            field.focus({ preventScroll: true });
+          } catch (err) {
+            /* focus rejected */
+          }
+        }, delay)
+      );
+    });
+
+    document.addEventListener("pointerdown", stop, true);
+    document.addEventListener("keydown", stop, true);
+  }
+
   function ensureSearchBar() {
     var host = document.querySelector(".Root__main-view");
     var onSearch = currentPath().indexOf("/search") === 0;
@@ -2361,17 +2428,13 @@
     var existing = host.querySelector(".mb-search");
     if (existing) {
       state.searchBar = existing;
-      if (!searchQueryFromPath()) {
-        var prior = existing.querySelector(".mb-search-input");
-        if (prior && document.activeElement !== prior) {
-          requestAnimationFrame(function () {
-            try {
-              prior.focus({ preventScroll: true });
-            } catch (err) {
-              /* focus rejected */
-            }
-          });
-        }
+      var field = existing.querySelector(".mb-search-input");
+      var wanted = searchQueryFromPath();
+      if (field && wanted && field !== document.activeElement && field.value !== wanted) {
+        field.value = wanted;
+      }
+      if (!wanted && field && document.activeElement !== field) {
+        focusSearchField(field);
       }
       return;
     }
@@ -2416,19 +2479,7 @@
     var query = searchQueryFromPath();
     if (query) input.value = query;
 
-    if (!query) {
-      requestAnimationFrame(function () {
-        try {
-          input.focus({ preventScroll: true });
-        } catch (err) {
-          try {
-            input.focus();
-          } catch (err2) {
-            /* focus rejected */
-          }
-        }
-      });
-    }
+    if (!query) focusSearchField(input);
   }
 
   /* The stock browse grid mixes podcasts, audiobooks and book genres into
@@ -2449,9 +2500,11 @@
   };
 
   function filterSearch() {
-    if (currentPath().indexOf("/search") !== 0) return;
+    var path = currentPath();
+    if (path.indexOf("/search") !== 0) return;
     var host = document.querySelector(".Root__main-view");
     if (!host) return;
+    var landing = path === "/search";
 
     var links = host.querySelectorAll("a[href]");
     Array.prototype.forEach.call(links, function (node) {
@@ -2461,9 +2514,9 @@
         if (cell) cell.classList.add("mb-hidden");
         return;
       }
-      /* Remaining browse tiles are genre cards; mark the coloured panel so
-         the stylesheet can flatten it to the matte BitChord surface. */
-      if (label && label.length < 24 && node.firstElementChild) {
+      /* Only the browse landing is a genre grid; result cards keep their
+         own artwork untouched. */
+      if (landing && label && label.length < 24 && node.firstElementChild) {
         node.firstElementChild.classList.add("mb-genre-tile");
       }
     });

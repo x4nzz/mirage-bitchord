@@ -259,8 +259,7 @@
   transform: scale(0.94);
 }
 
-.Root__now-playing-bar .main-playButton-PlayButton button,
-.Root__now-playing-bar .main-playButton-PlayButton {
+.Root__now-playing-bar button[data-testid="control-button-playpause"] {
   position: relative !important;
   width: 32px !important;
   height: 32px !important;
@@ -274,12 +273,14 @@
 
 /* The stock control draws a filled white disc. BitChord wants a crisp
    borderless glyph, so the stock artwork is hidden and a mask paints the
-   play / pause shape from the current text colour. */
-.Root__now-playing-bar .main-playButton-PlayButton button.mb-play-btn > * {
+   play / pause shape from the current text colour. State rides the stock
+   aria-label as well as the JS class, so a re-rendered control keeps
+   painting the right shape. */
+.Root__now-playing-bar button[data-testid="control-button-playpause"] > * {
   visibility: hidden !important;
 }
 
-.Root__now-playing-bar .main-playButton-PlayButton button.mb-play-btn::after {
+.Root__now-playing-bar button[data-testid="control-button-playpause"]::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -292,16 +293,17 @@
   --mb-play-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M8 5.5v13l11-6.5z' fill='black'/></svg>");
 }
 
-.Root__now-playing-bar .main-playButton-PlayButton button.mb-play-btn.is-playing::after {
+.Root__now-playing-bar button[data-testid="control-button-playpause"][aria-label="Pause"]::after,
+.Root__now-playing-bar button[data-testid="control-button-playpause"].is-playing::after {
   --mb-play-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M7 5h3.6v14H7zM13.4 5H17v14h-3.6z' fill='black'/></svg>");
 }
 
-.Root__now-playing-bar .main-playButton-PlayButton button:hover {
+.Root__now-playing-bar button[data-testid="control-button-playpause"]:hover {
   background: rgba(255, 255, 255, 0.06) !important;
   transform: scale(1.05);
 }
 
-.Root__now-playing-bar .main-playButton-PlayButton button:active {
+.Root__now-playing-bar button[data-testid="control-button-playpause"]:active {
   transform: scale(0.88);
 }
 
@@ -418,9 +420,10 @@
   transition: height 0.16s ease;
 }
 
-/* Interpolated overlay drawn from --mb-progress (set by the rAF loop).
-   Inset from the pill corners so the fill never bulges around the radius;
-   it sits above Spotify's own track and takes the pointer for scrubbing. */
+/* Interpolated overlay driven by --mb-progress-ratio, written at 10 Hz.
+   The fill rides a composited scaleX transform so a moving bar never
+   repaints the frosted pill; it sits above Spotify's own track and takes
+   the pointer for scrubbing. */
 .mb-progress {
   position: absolute;
   left: 14px;
@@ -429,17 +432,21 @@
   z-index: 3;
   height: 2px;
   border-radius: 2px;
+  overflow: hidden;
   pointer-events: auto;
   cursor: pointer;
   touch-action: none;
-  background: linear-gradient(
-    to right,
-    var(--mb-accent) 0,
-    var(--mb-accent) var(--mb-progress, 0%),
-    rgba(255, 255, 255, 0.1) var(--mb-progress, 0%),
-    rgba(255, 255, 255, 0.1) 100%
-  );
-  transition: height 0.16s ease, background 0.16s ease;
+  background: rgba(255, 255, 255, 0.1);
+  transition: height 0.16s ease;
+}
+
+.mb-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--mb-accent);
+  transform-origin: left center;
+  transform: scaleX(var(--mb-progress-ratio, 0));
 }
 
 .Root__now-playing-bar aside.main-nowPlayingBar-container:hover .mb-progress {
