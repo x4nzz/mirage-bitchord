@@ -192,7 +192,7 @@
 
 .main-nowPlayingBar-nowPlayingBar {
   display: grid !important;
-  grid-template-columns: 250px minmax(0, 1fr) 250px !important;
+  grid-template-columns: 290px minmax(0, 1fr) 210px !important;
   align-items: center !important;
   flex: 1 1 auto !important;
   width: 100% !important;
@@ -216,6 +216,12 @@
 
 /* Third-party library pills ("First time" etc.) crowd the title block. */
 .main-nowPlayingBar-left .ls-pill {
+  display: none !important;
+}
+
+/* The like affordance lives in the now-playing panel; in a 780px pill the
+   extra glyph only steals room from the track title. */
+.main-nowPlayingBar-left [aria-label="Add to Liked Songs"] {
   display: none !important;
 }
 
@@ -602,6 +608,14 @@
   padding-top: 12px;
 }
 
+/* Spotify tints these cards with the raw cover colour (a dark red here reads
+   as a warning banner). Flatten them onto the panel surface. */
+.Root__right-sidebar .main-nowPlayingView-section[style*="background"] {
+  background-color: rgba(255, 255, 255, 0.035) !important;
+  border-radius: 8px !important;
+  border-top: 1px solid var(--mb-hairline) !important;
+}
+
 .Root__right-sidebar .main-nowPlayingView-coverArt {
   border-radius: 8px;
   overflow: hidden;
@@ -643,6 +657,196 @@
 
 .main-yourLibraryX-listItem:hover {
   background-color: rgba(255, 255, 255, 0.04) !important;
+}
+
+/* ---------- Home ---------- */
+
+/* Apple Music / BitChord read: no chip rail, editorial spacing, section
+   titles that carry weight, art-first cards with a hover-lift play button. */
+
+.Root__main-view .main-home-filterChipsContainer,
+.Root__main-view .main-home-filterChipsSection {
+  display: none !important;
+}
+
+/* The 256px header is a gradient backdrop, not content. With the chip rail
+   gone it would wash the first shelf, so it collapses to nothing. */
+.Root__main-view .main-home-homeHeader {
+  height: 0 !important;
+  min-height: 0 !important;
+  background: none !important;
+  background-image: none !important;
+}
+
+.Root__main-view .main-gridContainer-homepageContent {
+  padding: 26px 40px 64px !important;
+  gap: 40px 32px !important;
+  max-width: 1680px !important;
+}
+
+.Root__main-view .main-gridContainer-homepageContent > section {
+  margin: 0 !important;
+}
+
+/* -- Shortcut tiles (top four) -- */
+
+.Root__main-view [data-testid="shortcut-background"] {
+  border-radius: 10px !important;
+  background-color: rgba(255, 255, 255, 0.045) !important;
+  transition: background-color 0.18s ease !important;
+}
+
+.Root__main-view .view-homeShortcutsGrid-shortcut:hover [data-testid="shortcut-background"] {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+.Root__main-view .view-homeShortcutsGrid-imageHolder,
+.Root__main-view .view-homeShortcutsGrid-imageContainer,
+.Root__main-view .view-homeShortcutsGrid-imageWrapper,
+.Root__main-view .view-homeShortcutsGrid-image {
+  border-radius: 8px !important;
+}
+
+.Root__main-view .view-homeShortcutsGrid-nameWrapper a {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+}
+
+.Root__main-view .view-homeShortcutsGrid-trailingOverlay {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.Root__main-view .view-homeShortcutsGrid-shortcut:hover .view-homeShortcutsGrid-trailingOverlay,
+.Root__main-view .view-homeShortcutsGrid-shortcut:focus-within .view-homeShortcutsGrid-trailingOverlay {
+  opacity: 1;
+}
+
+/* -- Section headers -- */
+
+.Root__main-view .main-gridContainer-homeRegularDensityCarouselShelf > [data-encore-id="listRow"],
+.Root__main-view .main-shelf-shelf > [data-encore-id="listRow"] {
+  padding: 0 0 16px !important;
+  min-height: 0 !important;
+}
+
+/* The list-row header splits title and "Show all" across two columns; the
+   title column must claim the space or long names wrap onto a second line. */
+.Root__main-view .main-gridContainer-homeRegularDensityCarouselShelf > [data-encore-id="listRow"] .e-101111-legacy-list-row__column,
+.Root__main-view .main-shelf-shelf > [data-encore-id="listRow"] .e-101111-legacy-list-row__column {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+.Root__main-view .main-gridContainer-homeRegularDensityCarouselShelf > [data-encore-id="listRow"] .e-101111-legacy-list-row__slot,
+.Root__main-view .main-shelf-shelf > [data-encore-id="listRow"] .e-101111-legacy-list-row__slot {
+  flex: 0 0 auto !important;
+}
+
+/* Editorial shelves stack an 11px overline above the section title. The
+   overline is also tagged listRowTitle, so it needs its own scale. */
+.Root__main-view p[data-encore-id="listRowTitle"] {
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  color: var(--mb-misc) !important;
+  margin: 0 0 3px !important;
+  white-space: nowrap !important;
+}
+
+.Root__main-view h1[data-encore-id="listRowTitle"],
+.Root__main-view h2[data-encore-id="listRowTitle"] {
+  font-size: 23px !important;
+  line-height: 1.15 !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.028em !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  color: var(--mb-text) !important;
+  margin: 0 !important;
+}
+
+.Root__main-view [data-encore-id="listRowTitle"] a,
+.Root__main-view [data-encore-id="listRowTitle"] a span {
+  color: inherit !important;
+  white-space: nowrap !important;
+}
+
+.Root__main-view [data-encore-id="listRow"] [data-encore-id="text"] {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  color: var(--mb-misc) !important;
+  transition: color 0.16s ease;
+}
+
+.Root__main-view [data-encore-id="listRow"] a:hover [data-encore-id="text"] {
+  color: var(--mb-text) !important;
+}
+
+/* -- Cards -- */
+
+.Root__main-view .main-card-cardContainer {
+  padding: 0 !important;
+  border-radius: 12px;
+  background: transparent !important;
+}
+
+.Root__main-view .main-card-imageContainer,
+.Root__main-view .main-cardImage-imageWrapper {
+  border-radius: 10px !important;
+  overflow: hidden !important;
+}
+
+.Root__main-view .main-cardImage-imageWrapper {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38) !important;
+}
+
+.Root__main-view .main-cardImage-image {
+  border-radius: 10px !important;
+  transition: transform 0.38s var(--mb-spring), filter 0.38s ease !important;
+}
+
+.Root__main-view .main-card-cardContainer:hover .main-cardImage-image {
+  transform: scale(1.035);
+  filter: brightness(0.92);
+}
+
+.Root__main-view .main-card-PlayButtonContainer {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.3s var(--mb-spring);
+}
+
+.Root__main-view .main-card-cardContainer:hover .main-card-PlayButtonContainer,
+.Root__main-view .main-card-cardContainer:focus-within .main-card-PlayButtonContainer {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.Root__main-view .main-card-cardContainer .main-card-cardTitleLink {
+  display: block;
+  margin-top: 10px;
+}
+
+.Root__main-view [data-encore-id="cardTitle"] {
+  font-size: 14px !important;
+  line-height: 1.35 !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.008em;
+  color: var(--mb-text) !important;
+}
+
+.Root__main-view [data-encore-id="cardSubtitle"] {
+  margin-top: 2px;
+  font-size: 12.5px !important;
+  line-height: 1.35 !important;
+  color: var(--mb-subtext) !important;
+  opacity: 0.82;
 }
 
 /* ---------- Clutter ---------- */

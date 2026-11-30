@@ -1496,6 +1496,24 @@
       };
     }
 
+    // Spicetify re-invokes render() on every navigation, not only on our own
+    // route. Rebuilding the host elsewhere would park the overlay on top of
+    // whatever page the user moved to.
+    var routePath = "";
+    try {
+      var hist = Spicetify.Platform && Spicetify.Platform.History;
+      routePath = (hist && hist.location && hist.location.pathname) || "";
+    } catch (err) {
+      routePath = "";
+    }
+
+    if (routePath && routePath.indexOf("/mirage-lyrics") === -1) {
+      if (typeof window.__mirageLyricsCleanup === "function") {
+        window.__mirageLyricsCleanup();
+      }
+      return function () {};
+    }
+
     if (typeof window.__mirageLyricsCleanup === "function") {
       try {
         window.__mirageLyricsCleanup();
@@ -1527,6 +1545,18 @@
     }
 
     var cleanup = function () {
+      if (routeWatcher) {
+        clearInterval(routeWatcher);
+        routeWatcher = null;
+      }
+      if (routeUnlisten) {
+        try {
+          routeUnlisten();
+        } catch (err) {
+          /* listener already detached */
+        }
+        routeUnlisten = null;
+      }
       try {
         if (root) root.unmount();
         else ReactDOM.unmountComponentAtNode(container);
@@ -1536,6 +1566,40 @@
       if (container.parentNode) container.parentNode.removeChild(container);
       window.__mirageLyricsCleanup = null;
     };
+
+    // The router mounts us on our own route but never unmounts on the way
+    // out, so the host would otherwise sit on top of every other page. The
+    // history listener alone is not reliable here, so the route is polled as
+    // a backstop; either path tears the overlay down exactly once.
+    var routeUnlisten = null;
+    var routeWatcher = null;
+
+    var currentPath = function () {
+      try {
+        var history = Spicetify.Platform && Spicetify.Platform.History;
+        var loc = history && history.location;
+        return (loc && loc.pathname) || "";
+      } catch (err) {
+        return "";
+      }
+    };
+
+    try {
+      var history = Spicetify.Platform && Spicetify.Platform.History;
+      if (history && typeof history.listen === "function") {
+        routeUnlisten = history.listen(function (location) {
+          var path = (location && location.pathname) || currentPath();
+          if (path && path.indexOf("/mirage-lyrics") === -1) cleanup();
+        });
+      }
+    } catch (err) {
+      routeUnlisten = null;
+    }
+
+    routeWatcher = setInterval(function () {
+      var path = currentPath();
+      if (path && path.indexOf("/mirage-lyrics") === -1) cleanup();
+    }, 300);
 
     window.__mirageLyricsCleanup = cleanup;
     return cleanup;
