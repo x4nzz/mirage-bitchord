@@ -1,5 +1,5 @@
-/* ============================================================
-   Mirage-BitChord — theme runtime
+﻿/* ============================================================
+   Mirage-BitChord - theme runtime
    Builds the BitChord shell on top of Spotify:
      - 232px rail with brand, primary nav and grouped library
      - full Home replacement driven by the platform APIs
@@ -14,7 +14,7 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var VERSION = "2.1.0";
+  var VERSION = "2.8.0";
   var ACCENT = "#fa243c";
 
   /* ============================================================
@@ -310,7 +310,13 @@
     playlists: [],
     sheetOpen: false,
     queueOpen: false,
-    routeWatcher: null,
+    routeFrame: 0,
+    routeUnlisten: null,
+    mainObserver: null,
+    searchBar: null,
+    settings: null,
+    background: null,
+    lastSecond: -1,
   };
 
   function history() {
@@ -338,24 +344,35 @@
     } catch (err) {
       location.href = path;
     }
-    if (path.indexOf("/search") === 0) focusSearch();
+    scheduleRoute();
+    if (path.indexOf("/search") === 0) focusSearchInput();
   }
 
-  function focusSearch() {
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries += 1;
-      var input =
-        document.querySelector('input[data-testid="search-input"]') ||
-        document.querySelector('input[aria-label="Search"]') ||
-        document.querySelector(".Root__main-view input[type='text']");
+  /* Focus our own bar. The stock search input is hidden by the theme, so
+     there is nothing to poll for. */
+  function focusSearchInput() {
+    ensureSearchBar();
+    var attempt = 0;
+    var run = function () {
+      var input = state.searchBar && state.searchBar.querySelector(".mb-search-input");
       if (input) {
-        clearInterval(timer);
         input.focus();
-      } else if (tries > 12) {
-        clearInterval(timer);
+        input.select();
+        return;
       }
-    }, 200);
+      if (attempt++ > 6) return;
+      setTimeout(run, 40);
+    };
+    run();
+    /* Spotify's search page autofocuses its own hidden input on mount. */
+    setTimeout(function () {
+      if (currentPath().indexOf("/search") !== 0) return;
+      var node = state.searchBar && state.searchBar.querySelector(".mb-search-input");
+      if (node && document.activeElement !== node) {
+        node.focus();
+        node.select();
+      }
+    }, 380);
   }
 
   function isHome() {
@@ -375,19 +392,19 @@
 
   var NAV_LIBRARY = [
     { label: "Recently Played", icon: ICONS.recent, path: "/recently-played" },
-    { label: "Artists", icon: ICONS.artists, path: "/collection/artists" },
-    { label: "Albums", icon: ICONS.albums, path: "/collection/albums" },
+    { label: "Artists", icon: ICONS.artists, path: "/library/artists" },
+    { label: "Albums", icon: ICONS.albums, path: "/library/albums" },
     { label: "Songs", icon: ICONS.songs, path: "/collection/tracks" },
-    { label: "Made for You", icon: ICONS.sparkle, path: "/made-for-you" },
+    { label: "Made for You", icon: ICONS.sparkle, path: "/genre/made-for-x-hub" },
   ];
 
   var NAV_PLAYLISTS = [
-    { label: "All Playlists", icon: ICONS.playlist, path: "/collection/playlists" },
+    { label: "All Playlists", icon: ICONS.playlist, path: "/library/playlists" },
     { label: "Liked Music", icon: ICONS.heart, path: "/collection/tracks" },
   ];
 
   var NAV_SPOTIFY = [
-    { label: "All Spotify Playlists", icon: ICONS.playlist, path: "/search/playlists" },
+    { label: "All Spotify Playlists", icon: ICONS.playlist, path: "/library/playlists" },
     { label: "Liked Songs", icon: ICONS.heart, path: "/collection/tracks" },
   ];
 
@@ -398,6 +415,7 @@
         class: "mb-rail-item" + (active ? " is-active" : ""),
         type: "button",
         "aria-label": item.label,
+        "data-path": item.path || "",
         onclick: function () {
           go(item.path);
         },
@@ -472,7 +490,7 @@
         "aria-label": "Settings",
         html: ICONS.settings,
         onclick: function () {
-          go("/preferences");
+          openSettings();
         },
       }),
     ]);
@@ -522,7 +540,7 @@
             return { name: item.name, path: uriToPath(item.uri) };
           })
           .filter(function (item) {
-            return item.path;
+            return item.path && item.name.toLowerCase() !== "playlist";
           });
         render(state.playlists);
       })
@@ -536,11 +554,13 @@
     var path = currentPath();
     var home = isHome();
     Array.prototype.forEach.call(rail.querySelectorAll(".mb-rail-item"), function (node) {
-      var label = node.getAttribute("aria-label");
-      var active =
-        (label === "Home" && home) ||
-        (label === "Search" && path.indexOf("/search") === 0) ||
-        (label === "New" && path.indexOf("/browse") === 0);
+      var target = node.getAttribute("data-path") || "";
+      var active = false;
+      if (target === "/") active = home;
+      else if (target === "/search") active = path.indexOf("/search") === 0;
+      else if (target === "/browse/new-releases") active = path.indexOf("/browse") === 0;
+      else if (target === "/genre/made-for-x-hub") active = path.indexOf("/genre/") === 0;
+      else if (target) active = path === target || path.indexOf(target + "/") === 0;
       node.classList.toggle("is-active", active);
     });
   }
@@ -1237,6 +1257,11 @@
   var lastStamp = 0;
 
   function tick() {
+    if (document.hidden) {
+      requestAnimationFrame(tick);
+      return;
+    }
+
     var now = performance.now();
     try {
       var playing = Spicetify.Player.isPlaying();
@@ -1256,30 +1281,27 @@
       if (duration > 0) value = Math.min(value, duration);
 
       var pct = duration > 0 ? (value / duration) * 100 : 0;
+      /* One compositor-only write per frame. Nothing else re-renders. */
       document.documentElement.style.setProperty("--mb-progress", pct.toFixed(2) + "%");
-      document.documentElement.style.setProperty("--mb-progress-time", fmtTime(value));
 
       var sheet = state.sheet;
-      if (sheet) {
-        sheet.root.classList.toggle("is-paused", !playing);
-        if (state.sheetOpen) {
-          sheet.fill.style.width = pct.toFixed(2) + "%";
-          sheet.timeCur.textContent = fmtTime(value);
-          sheet.timeDur.textContent = fmtTime(duration);
-          sheet.playBtn.innerHTML = playing ? ICONS.pause : ICONS.play;
-          sheet.playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
-          try {
-            if (typeof Spicetify.Player.getShuffle === "function") {
-              sheet.shuffleBtn.classList.toggle("is-on", Boolean(Spicetify.Player.getShuffle()));
-            }
-            if (typeof Spicetify.Player.getRepeat === "function") {
-              sheet.repeatBtn.classList.toggle("is-on", Spicetify.Player.getRepeat() !== 0);
-            }
-          } catch (err) {
-            /* state getters unavailable in this build */
+      var second = Math.floor(value / 1000);
+      if (sheet && state.sheetOpen && second !== state.lastSecond) {
+        state.lastSecond = second;
+        sheet.fill.style.width = pct.toFixed(2) + "%";
+        sheet.timeCur.textContent = fmtTime(value);
+        sheet.timeDur.textContent = fmtTime(duration);
+        try {
+          if (typeof Spicetify.Player.getShuffle === "function") {
+            sheet.shuffleBtn.classList.toggle("is-on", Boolean(Spicetify.Player.getShuffle()));
           }
-          syncSheet();
+          if (typeof Spicetify.Player.getRepeat === "function") {
+            sheet.repeatBtn.classList.toggle("is-on", Spicetify.Player.getRepeat() !== 0);
+          }
+        } catch (err) {
+          /* state getters unavailable in this build */
         }
+        syncSheet();
       }
     } catch (err) {
       /* player not ready */
@@ -1378,6 +1400,652 @@
     }
   }
 
+  /* ============================================================
+     Settings, appearance, custom background
+     ============================================================ */
+
+  var SETTINGS_KEY = "mirage:settings";
+  var ASSET_DB = "mirage-assets";
+  var ASSET_STORE = "files";
+  var ASSET_KEY = "background";
+
+  var ACCENT_PRESETS = [
+    { id: "coral", label: "Coral", value: "#FA243C" },
+    { id: "ice", label: "Ice Blue", value: "#6FB7FF" },
+    { id: "emerald", label: "Emerald", value: "#34D399" },
+    { id: "violet", label: "Violet", value: "#A78BFA" },
+    { id: "amber", label: "Amber", value: "#FBBF24" },
+    { id: "mono", label: "Monochrome", value: "#E8E8EC" },
+  ];
+
+  var SETTINGS_DEFAULT = {
+    accent: "#FA243C",
+    bgType: "none",
+    bgUrl: "",
+    bgOpacity: 0.55,
+    bgDim: 0.35,
+    bgBlur: 18,
+  };
+
+  function loadSettings() {
+    var out = Object.assign({}, SETTINGS_DEFAULT);
+    try {
+      var raw = Spicetify.LocalStorage.get(SETTINGS_KEY);
+      if (!raw) return out;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        Object.keys(SETTINGS_DEFAULT).forEach(function (key) {
+          if (parsed[key] !== undefined && parsed[key] !== null) out[key] = parsed[key];
+        });
+      }
+    } catch (err) {
+      /* corrupted settings fall back to defaults */
+    }
+    return out;
+  }
+
+  function saveSettings() {
+    try {
+      Spicetify.LocalStorage.set(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (err) {
+      /* storage disabled: keep the session live */
+    }
+  }
+
+  var settings = loadSettings();
+
+  function applyAccent(hex) {
+    var value = String(hex || "").trim();
+    if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) return;
+    document.documentElement.style.setProperty("--mirage-accent", value);
+    document.documentElement.style.setProperty("--mb-accent", value);
+  }
+
+  /* ---------- Background engine ---------- */
+
+  function idbOpen() {
+    return new Promise(function (resolve, reject) {
+      var request = indexedDB.open(ASSET_DB, 1);
+      request.onupgradeneeded = function () {
+        if (!request.result.objectStoreNames.contains(ASSET_STORE)) {
+          request.result.createObjectStore(ASSET_STORE);
+        }
+      };
+      request.onsuccess = function () {
+        resolve(request.result);
+      };
+      request.onerror = function () {
+        reject(request.error);
+      };
+    });
+  }
+
+  function idbPut(key, value) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(ASSET_STORE, "readwrite");
+        tx.objectStore(ASSET_STORE).put(value, key);
+        tx.oncomplete = function () {
+          db.close();
+          resolve(true);
+        };
+        tx.onerror = function () {
+          db.close();
+          reject(tx.error);
+        };
+      });
+    });
+  }
+
+  function idbGet(key) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(ASSET_STORE, "readonly");
+        var request = tx.objectStore(ASSET_STORE).get(key);
+        request.onsuccess = function () {
+          db.close();
+          resolve(request.result || null);
+        };
+        request.onerror = function () {
+          db.close();
+          reject(request.error);
+        };
+      });
+    });
+  }
+
+  function idbDelete(key) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction(ASSET_STORE, "readwrite");
+        tx.objectStore(ASSET_STORE).delete(key);
+        tx.oncomplete = function () {
+          db.close();
+          resolve(true);
+        };
+        tx.onerror = function () {
+          db.close();
+          resolve(false);
+        };
+      });
+    });
+  }
+
+  var bgObjectUrl = "";
+
+  function bgMount() {
+    if (state.background && state.background.parentNode) return state.background;
+    var node = el("div", { class: "mb-bg", "aria-hidden": "true" }, [
+      el("div", { class: "mb-bg-media" }),
+    ]);
+    /* First child of body: the shell paints above it in the same stacking
+       context without needing a z-index on the app root. */
+    document.body.insertBefore(node, document.body.firstChild);
+    state.background = node;
+
+    document.addEventListener("visibilitychange", function () {
+      var video = node.querySelector("video");
+      if (!video) return;
+      if (document.hidden) {
+        try {
+          video.pause();
+        } catch (err) {
+          /* already paused */
+        }
+      } else {
+        Promise.resolve(video.play()).catch(function () {});
+      }
+    });
+
+    return node;
+  }
+
+  function bgRelease() {
+    if (bgObjectUrl) {
+      URL.revokeObjectURL(bgObjectUrl);
+      bgObjectUrl = "";
+    }
+  }
+
+  function bgPaint(src, kind) {
+    var node = bgMount();
+    var media = node.querySelector(".mb-bg-media");
+    media.textContent = "";
+    node.classList.remove("mb-bg-image", "mb-bg-video");
+
+    if (!src || settings.bgType === "none") {
+      document.body.classList.remove("mb-has-bg");
+      node.classList.remove("is-on");
+      return;
+    }
+
+    if (kind === "video") {
+      media.appendChild(
+        el("video", {
+          src: src,
+          muted: true,
+          loop: true,
+          autoplay: true,
+          playsinline: true,
+        })
+      );
+      node.classList.add("mb-bg-video");
+    } else {
+      media.appendChild(el("img", { src: src, alt: "" }));
+      node.classList.add("mb-bg-image");
+    }
+
+    node.classList.add("is-on");
+    document.body.classList.add("mb-has-bg");
+    bgStyle();
+  }
+
+  function bgStyle() {
+    if (!state.background) return;
+    var style = state.background.style;
+    style.setProperty("--mb-bg-opacity", String(settings.bgOpacity));
+    style.setProperty("--mb-bg-dim", String(settings.bgDim));
+    style.setProperty("--mb-bg-blur", settings.bgBlur + "px");
+  }
+
+  function bgRestore() {
+    bgRelease();
+    if (settings.bgType === "none") {
+      bgPaint("", "image");
+      return;
+    }
+    if (settings.bgType === "url") {
+      bgPaint(settings.bgUrl || "", /\.(mp4|webm|ogv)(\?|$)/i.test(settings.bgUrl || "") ? "video" : "image");
+      return;
+    }
+    idbGet(ASSET_KEY)
+      .then(function (blob) {
+        if (!blob) return;
+        bgObjectUrl = URL.createObjectURL(blob);
+        bgPaint(bgObjectUrl, /^video\//.test(blob.type) ? "video" : "image");
+      })
+      .catch(function () {
+        /* private mode blocks indexedDB */
+      });
+  }
+
+  function bgSetUrl(url) {
+    settings.bgType = url ? "url" : "none";
+    settings.bgUrl = url || "";
+    saveSettings();
+    bgRestore();
+  }
+
+  function bgSetFile(file) {
+    if (!file) return;
+    idbPut(ASSET_KEY, file)
+      .then(function () {
+        settings.bgType = "file";
+        saveSettings();
+        bgRestore();
+      })
+      .catch(function () {
+        /* quota or private mode */
+      });
+  }
+
+  function bgClear() {
+    settings.bgType = "none";
+    settings.bgUrl = "";
+    saveSettings();
+    bgRelease();
+    idbDelete(ASSET_KEY).catch(function () {});
+    if (state.background) {
+      state.background.querySelector(".mb-bg-media").textContent = "";
+      state.background.classList.remove("is-on", "mb-bg-image", "mb-bg-video");
+    }
+    document.body.classList.remove("mb-has-bg");
+  }
+
+  /* ---------- Settings modal ---------- */
+
+  function closeSettings() {
+    if (!state.settings) return;
+    state.settings.remove();
+    state.settings = null;
+  }
+
+  function openSettings() {
+    closeSettings();
+
+    var overlay = el("div", { class: "mb-modal", role: "dialog", "aria-modal": "true" });
+    var tab = "appearance";
+
+    var swatches = el("div", { class: "mb-swatches" });
+    var hexInput = el("input", {
+      class: "mb-input",
+      type: "text",
+      spellcheck: "false",
+      maxlength: "7",
+      placeholder: "#FA243C",
+    });
+
+    function paintSwatches() {
+      swatches.textContent = "";
+      ACCENT_PRESETS.forEach(function (preset) {
+        var active = String(settings.accent).toLowerCase() === preset.value.toLowerCase();
+        swatches.appendChild(
+          el("button", {
+            class: "mb-swatch" + (active ? " is-active" : ""),
+            type: "button",
+            title: preset.label,
+            "aria-label": preset.label,
+            style: { background: preset.value },
+            onclick: function () {
+              settings.accent = preset.value;
+              saveSettings();
+              applyAccent(preset.value);
+              hexInput.value = preset.value;
+              paintSwatches();
+            },
+          })
+        );
+      });
+    }
+
+    paintSwatches();
+    hexInput.value = settings.accent;
+
+    hexInput.addEventListener("input", function () {
+      var value = hexInput.value.trim();
+      if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) return;
+      settings.accent = value;
+      saveSettings();
+      applyAccent(value);
+      paintSwatches();
+    });
+
+    var appearancePane = el("div", { class: "mb-pane" }, [
+      el("div", { class: "mb-field" }, [
+        el("div", { class: "mb-field-label", text: "Accent" }),
+        swatches,
+        el("div", { class: "mb-note", text: "Sets the progress fill, active rail item, and highlights." }),
+      ]),
+      el("div", { class: "mb-field" }, [
+        el("div", { class: "mb-field-label", text: "Custom hex" }),
+        hexInput,
+      ]),
+    ]);
+
+    var urlInput = el("input", {
+      class: "mb-input",
+      type: "text",
+      spellcheck: "false",
+      placeholder: "https://... image, gif, mp4, webm",
+    });
+    urlInput.value = settings.bgType === "url" ? settings.bgUrl || "" : "";
+
+    var fileStatus = el("div", {
+      class: "mb-note",
+      text: settings.bgType === "file" ? "Local file loaded." : "No local file loaded.",
+    });
+
+    var opacityOut = el("span", { class: "mb-range-out", text: Math.round(settings.bgOpacity * 100) + "%" });
+    var dimOut = el("span", { class: "mb-range-out", text: Math.round(settings.bgDim * 100) + "%" });
+    var blurOut = el("span", { class: "mb-range-out", text: Math.round(settings.bgBlur) + "px" });
+
+    function slider(min, max, step, value, onInput, out) {
+      return el("input", {
+        class: "mb-range",
+        type: "range",
+        min: String(min),
+        max: String(max),
+        step: String(step),
+        value: String(value),
+        oninput: function (event) {
+          var next = Number(event.target.value);
+          onInput(next);
+          if (out) out.textContent = String(next) + (max === 100 && step < 1 ? "%" : "");
+        },
+      });
+    }
+
+    var opacityRange = slider(0, 1, 0.01, settings.bgOpacity, function (value) {
+      settings.bgOpacity = value;
+      opacityOut.textContent = Math.round(value * 100) + "%";
+      saveSettings();
+      bgStyle();
+    }, null);
+
+    var dimRange = slider(0, 1, 0.01, settings.bgDim, function (value) {
+      settings.bgDim = value;
+      dimOut.textContent = Math.round(value * 100) + "%";
+      saveSettings();
+      bgStyle();
+    }, null);
+
+    var blurRange = slider(0, 60, 1, settings.bgBlur, function (value) {
+      settings.bgBlur = value;
+      blurOut.textContent = Math.round(value) + "px";
+      saveSettings();
+      bgStyle();
+    }, null);
+
+    var fileInput = el("input", {
+      class: "mb-file",
+      type: "file",
+      accept: "image/*,video/*",
+      onchange: function (event) {
+        var file = event.target.files && event.target.files[0];
+        if (!file) return;
+        bgSetFile(file);
+        fileStatus.textContent = file.name;
+        urlInput.value = "";
+      },
+    });
+
+    var backgroundPane = el("div", { class: "mb-pane" }, [
+      el("div", { class: "mb-field" }, [
+        el("div", { class: "mb-field-label", text: "From URL" }),
+        urlInput,
+        el("button", {
+          class: "mb-btn",
+          type: "button",
+          text: "Apply URL",
+          onclick: function () {
+            bgSetUrl(urlInput.value.trim());
+          },
+        }),
+      ]),
+      el("div", { class: "mb-field" }, [
+        el("div", { class: "mb-field-label", text: "From this device" }),
+        fileInput,
+        fileStatus,
+        el("div", { class: "mb-note", text: "Stored in IndexedDB as a blob. Nothing leaves the machine." }),
+      ]),
+      el("div", { class: "mb-field" }, [
+        el("div", { class: "mb-field-label" }, [
+          el("span", { text: "Opacity" }),
+          opacityOut,
+        ]),
+        opacityRange,
+      ]),
+      el("div", { class: "mb-field" }, [
+        el("div", { class: "mb-field-label" }, [
+          el("span", { text: "Dim" }),
+          dimOut,
+        ]),
+        dimRange,
+      ]),
+      el("div", { class: "mb-field" }, [
+        el("div", { class: "mb-field-label" }, [
+          el("span", { text: "Blur" }),
+          blurOut,
+        ]),
+        blurRange,
+      ]),
+      el("button", {
+        class: "mb-btn mb-btn-danger",
+        type: "button",
+        text: "Remove background",
+        onclick: function () {
+          bgClear();
+          urlInput.value = "";
+          fileStatus.textContent = "No local file loaded.";
+        },
+      }),
+    ]);
+
+    var panes = { appearance: appearancePane, background: backgroundPane };
+
+    var tabs = el("div", { class: "mb-tabs" }, [
+      el("button", {
+        class: "mb-tab is-active",
+        type: "button",
+        text: "Appearance",
+        "data-tab": "appearance",
+      }),
+      el("button", {
+        class: "mb-tab",
+        type: "button",
+        text: "Background",
+        "data-tab": "background",
+      }),
+    ]);
+
+    var body = el("div", { class: "mb-modal-body" }, [appearancePane]);
+
+    tabs.addEventListener("click", function (event) {
+      var button = event.target.closest(".mb-tab");
+      if (!button) return;
+      tab = button.getAttribute("data-tab");
+      Array.prototype.forEach.call(tabs.children, function (node) {
+        node.classList.toggle("is-active", node === button);
+      });
+      body.textContent = "";
+      body.appendChild(panes[tab]);
+    });
+
+    var card = el("div", { class: "mb-modal-card" }, [
+      el("div", { class: "mb-modal-head" }, [
+        el("div", { class: "mb-modal-title", text: "Settings" }),
+        el("button", {
+          class: "mb-modal-close",
+          type: "button",
+          "aria-label": "Close settings",
+          html: ICONS.close,
+          onclick: closeSettings,
+        }),
+      ]),
+      tabs,
+      body,
+    ]);
+
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (event) {
+      if (event.target === overlay) closeSettings();
+    });
+
+    document.body.appendChild(overlay);
+    state.settings = overlay;
+  }
+
+  /* ---------- Search bar ---------- */
+
+  function searchQueryFromPath() {
+    var path = currentPath();
+    if (path.indexOf("/search/") !== 0) return "";
+    var raw = path.slice("/search/".length);
+    try {
+      return decodeURIComponent(raw);
+    } catch (err) {
+      return raw;
+    }
+  }
+
+  function ensureSearchBar() {
+    var host = document.querySelector(".Root__main-view");
+    var onSearch = currentPath().indexOf("/search") === 0;
+
+    if (!onSearch) {
+      var stale = document.querySelector(".mb-search");
+      if (stale) stale.remove();
+      state.searchBar = null;
+      return;
+    }
+    if (!host) {
+      state.searchBar = null;
+      return;
+    }
+
+    var existing = host.querySelector(".mb-search");
+    if (existing) {
+      state.searchBar = existing;
+      return;
+    }
+
+    var input = el("input", {
+      class: "mb-search-input",
+      type: "search",
+      placeholder: "Search songs, artists, albums",
+      spellcheck: "false",
+      autocomplete: "off",
+    });
+
+    var timer = null;
+    var commit = function () {
+      var query = input.value.trim();
+      var target = query ? "/search/" + encodeURIComponent(query) : "/search";
+      if (target === currentPath()) return;
+      go(target);
+    };
+
+    input.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(commit, 240);
+    });
+
+    input.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      clearTimeout(timer);
+      commit();
+    });
+
+    var bar = el("div", { class: "mb-search" }, [
+      el("span", { class: "mb-search-icon", html: ICONS.search }),
+      input,
+      el("span", { class: "mb-search-hint", text: "Ctrl K" }),
+    ]);
+
+    host.appendChild(bar);
+    state.searchBar = bar;
+
+    var query = searchQueryFromPath();
+    if (query) input.value = query;
+  }
+
+  /* ---------- Lyrics prefetch ---------- */
+
+  var PREFETCH_LIMIT = 100;
+  var PREFETCH_PREFIX = "mly:lyr:";
+  var PREFETCH_INDEX = "mly:lyr:index";
+
+  function prefetchLyrics(track) {
+    if (!track || !track.uri) return;
+    if (track.uri.indexOf("spotify:track:") !== 0) return;
+
+    var key = PREFETCH_PREFIX + track.uri;
+    try {
+      if (Spicetify.LocalStorage.get(key)) return;
+    } catch (err) {
+      return;
+    }
+
+    var id = track.uri.split(":").pop();
+    var url =
+      "https://spclient.wg.spotify.com/color-lyrics/v2/track/" +
+      id +
+      "?format=json&vocalRemoval=false&market=from_token";
+
+    Promise.resolve(Spicetify.CosmosAsync.get(url))
+      .then(function (res) {
+        var payload = res && res.lyrics;
+        if (!payload || !Array.isArray(payload.lines) || !payload.lines.length) return;
+
+        var synced = payload.syncType !== "UNSYNCED";
+        var lines = payload.lines
+          .map(function (line) {
+            return synced
+              ? { time: Number(line.startTimeMs) || 0, text: line.words || "", trans: "" }
+              : { time: -1, text: line.words || "", trans: "" };
+          })
+          .filter(function (line) {
+            return line.text.length > 0;
+          });
+
+        if (!lines.length) return;
+
+        var index = [];
+        try {
+          var raw = Spicetify.LocalStorage.get(PREFETCH_INDEX);
+          var parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed)) index = parsed;
+        } catch (err) {
+          index = [];
+        }
+
+        index = index.filter(function (uri) {
+          return uri !== track.uri;
+        });
+        index.push(track.uri);
+        while (index.length > PREFETCH_LIMIT) {
+          Spicetify.LocalStorage.set(PREFETCH_PREFIX + index.shift(), "");
+        }
+
+        Spicetify.LocalStorage.set(key, JSON.stringify({ lines: lines, source: "Spotify", synced: synced }));
+        Spicetify.LocalStorage.set(PREFETCH_INDEX, JSON.stringify(index));
+      })
+      .catch(function () {
+        /* provider unavailable: the lyrics view retries on demand */
+      });
+  }
+
   function onSongChange() {
     var track = currentTrack();
     if (!track) return;
@@ -1385,6 +2053,23 @@
     if (image) applyTint(image);
     if (state.sheetOpen) renderSheet();
     if (state.queueOpen) renderQueue();
+    state.lastSecond = -1;
+    syncPlayButton();
+    prefetchLyrics(track);
+  }
+
+  function syncPlayButton() {
+    var sheet = state.sheet;
+    if (!sheet || !sheet.playBtn) return;
+    var playing = false;
+    try {
+      playing = Spicetify.Player.isPlaying();
+    } catch (err) {
+      return;
+    }
+    sheet.playBtn.innerHTML = playing ? ICONS.pause : ICONS.play;
+    sheet.playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
+    if (sheet.root) sheet.root.classList.toggle("is-paused", !playing);
   }
 
   /* ============================================================
@@ -1393,15 +2078,66 @@
 
   function onRoute() {
     syncHome();
+    ensureSearchBar();
     var rail = document.querySelector(".Root__nav-bar");
     if (rail && !rail.querySelector(".mb-rail")) buildRail();
     syncRailActive(state.rail);
     wirePlayer();
     refreshUser();
+    watchMainView();
     if ((state.sheetOpen || state.queueOpen) && !isHome()) {
       toggleSheet(false);
       toggleQueue(false);
     }
+  }
+
+  /* History listeners fire before the location object settles, so the route
+     work runs one frame later and coalesces multi-push bursts. */
+  function scheduleRoute() {
+    if (state.routeFrame) return;
+    state.routeFrame = requestAnimationFrame(function () {
+      state.routeFrame = 0;
+      onRoute();
+    });
+  }
+
+  function wireRouteListener() {
+    if (state.routeUnlisten) return true;
+    var h = history();
+    if (!h || typeof h.listen !== "function") return false;
+    state.routeUnlisten = h.listen(function () {
+      scheduleRoute();
+    });
+    return true;
+  }
+
+  /* The router only notifies us on navigation. Spotify can still wipe the
+     main-view subtree during a re-render, so one observer watches that node's
+     direct children while a view we own is mounted, and disconnects otherwise. */
+  function watchMainView() {
+    if (state.mainObserver) {
+      state.mainObserver.disconnect();
+      state.mainObserver = null;
+    }
+
+    var path = currentPath();
+    if (!isHome() && path.indexOf("/search") !== 0) return;
+
+    var host = document.querySelector(".Root__main-view");
+    if (!host) return;
+
+    var timer = null;
+    state.mainObserver = new MutationObserver(function () {
+      if (timer) return;
+      timer = setTimeout(function () {
+        timer = null;
+        syncHome();
+        ensureSearchBar();
+        var rail = document.querySelector(".Root__nav-bar");
+        if (rail && !rail.querySelector(".mb-rail")) buildRail();
+      }, 140);
+    });
+    state.mainObserver.observe(host, { childList: true });
   }
 
   function readUser() {
@@ -1437,6 +2173,24 @@
     }
   }
 
+  function mountShell() {
+    var nav = document.querySelector(".Root__nav-bar");
+    var main = document.querySelector(".Root__main-view");
+
+    if (nav) {
+      if (!nav.querySelector(".mb-rail")) buildRail();
+    }
+    if (main) syncHome();
+    wirePlayer();
+
+    mountShell.tries = (mountShell.tries || 0) + 1;
+    if ((!nav || !main) && mountShell.tries < 400) {
+      setTimeout(mountShell, 150);
+      return;
+    }
+    onRoute();
+  }
+
   function boot() {
     if (!window.Spicetify) {
       setTimeout(boot, 200);
@@ -1449,11 +2203,11 @@
       state.user = { name: "You", avatar: "" };
     }
 
-    buildRail();
-    syncHome();
-    wirePlayer();
+    mountShell();
     onSongChange();
     refreshUser();
+    applyAccent(settings.accent);
+    bgRestore();
 
     try {
       Spicetify.Player.addEventListener("songchange", onSongChange);
@@ -1461,18 +2215,38 @@
       /* older player api */
     }
 
-    var h = history();
-    if (h && typeof h.listen === "function") {
-      h.listen(function () {
-        onRoute();
-      });
+    try {
+      Spicetify.Player.addEventListener("onplaypause", syncPlayButton);
+    } catch (err) {
+      /* older player api */
     }
 
-    state.routeWatcher = setInterval(onRoute, 800);
+    /* The router attaches History.listen after the theme script runs, so the
+       subscription is retried until it exists instead of being silently
+       dropped on the first attempt. */
+    var routeTries = 0;
+    (function waitForRouter() {
+      if (wireRouteListener()) return;
+      if (routeTries++ > 150) return;
+      setTimeout(waitForRouter, 200);
+    })();
+    window.addEventListener("popstate", scheduleRoute);
+
+    onRoute();
     requestAnimationFrame(tick);
 
     document.addEventListener("keydown", function (event) {
+      if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === "k") {
+        event.preventDefault();
+        if (currentPath().indexOf("/search") === 0) focusSearchInput();
+        else go("/search");
+        return;
+      }
       if (event.key !== "Escape") return;
+      if (state.settings) {
+        closeSettings();
+        return;
+      }
       if (state.queueOpen) toggleQueue(false);
       else if (state.sheetOpen) toggleSheet(false);
     });
@@ -1488,6 +2262,8 @@
       openQueue: function () {
         toggleQueue(true);
       },
+      openSettings: openSettings,
+      setAccent: applyAccent,
       rebuild: function () {
         recentCache = null;
         picksCache = null;

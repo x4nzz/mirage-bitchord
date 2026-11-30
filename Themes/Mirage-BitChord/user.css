@@ -16,7 +16,8 @@
   --mb-text: #ffffff;
   --mb-subtext: #9a9aa0;
   --mb-muted: #7a7a82;
-  --mb-accent: #fa243c;
+  --mb-accent: var(--mirage-accent, #fa243c);
+  --mirage-accent: #fa243c;
   --mb-pill-w: 740px;
   --mb-pill-h: 56px;
   --mb-rail-w: 232px;
@@ -393,23 +394,23 @@
   position: absolute;
   left: 10px;
   right: 10px;
-  bottom: 4px;
+  bottom: 6px;
   z-index: 2;
   height: 2px;
-  border-radius: 999px;
+  border-radius: inherit;
   pointer-events: none;
   background: linear-gradient(
     to right,
     var(--mb-accent) 0,
     var(--mb-accent) var(--mb-progress, 0%),
-    rgba(255, 255, 255, 0.16) var(--mb-progress, 0%),
-    rgba(255, 255, 255, 0.16) 100%
+    rgba(255, 255, 255, 0.12) var(--mb-progress, 0%),
+    rgba(255, 255, 255, 0.12) 100%
   );
-  transition: height 0.16s ease;
+  transition: height 0.16s ease, background 0.16s ease;
 }
 
 .Root__now-playing-bar aside.main-nowPlayingBar-container:hover .mb-progress {
-  height: 4px;
+  height: 3px;
 }
 
 .Root__now-playing-bar .playback-bar:hover .x-progressBar-progressBarBg,
@@ -986,9 +987,7 @@ body,
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: rgba(20, 20, 22, 0.55);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: rgba(20, 20, 22, 0.72);
   color: #fff;
   opacity: 0;
   transform: translateY(-4px);
@@ -1030,9 +1029,7 @@ body,
   height: 32px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(34, 34, 38, 0.8);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  background: rgba(34, 34, 38, 0.92);
   color: #fff;
   cursor: pointer;
   opacity: 0;
@@ -1076,8 +1073,8 @@ body,
 
 .mb-sheet-close {
   position: absolute;
-  top: 22px;
-  right: 24px;
+  top: 20px;
+  left: 24px;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -1233,19 +1230,20 @@ body,
 .mb-sheet-play {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 52px;
+  height: 52px;
   padding: 0;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 50%;
-  background: #fff;
-  color: #121214;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
   cursor: pointer;
-  transition: transform 0.18s var(--mb-spring);
+  transition: transform 0.18s var(--mb-spring), background 0.18s ease;
 }
 
 .mb-sheet-play:hover {
   transform: scale(1.06);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .mb-sheet-play svg {
@@ -1312,10 +1310,8 @@ body,
   height: 100%;
   padding: 22px 16px 18px;
   box-sizing: border-box;
-  background: rgba(24, 24, 27, 0.94);
+  background: rgba(24, 24, 27, 0.97);
   border-left: 1px solid var(--mb-hairline);
-  -webkit-backdrop-filter: blur(30px) saturate(150%);
-  backdrop-filter: blur(30px) saturate(150%);
   box-shadow: -24px 0 60px rgba(0, 0, 0, 0.5);
   transform: translateX(105%);
   opacity: 0;
@@ -1438,4 +1434,368 @@ body,
 
 html.mb-sheet-open {
   overflow: hidden;
+}
+
+/* ============================================================
+   Audit pass: containment, safe zone, search, settings, background
+   ============================================================ */
+
+/* ---------- Paint containment on scroll surfaces ---------- */
+
+.mb-home-scroll,
+.mb-rail-scroll,
+.mb-queue-list,
+.mb-sheet-lyrics {
+  contain: layout style paint;
+}
+
+/* ---------- Windows caption safe zone (140x48, top right) ---------- */
+
+.Root__main-view .mb-home-head,
+.Root__main-view .mb-search {
+  padding-right: 156px;
+}
+
+.Root__main-view [data-testid="page-header"],
+.Root__main-view .main-entityHeader-container,
+.Root__main-view .main-actionBar-ActionBar {
+  padding-right: 156px !important;
+}
+
+.mb-sheet-head,
+.mb-sheet .mb-sheet-inner {
+  padding-right: 156px;
+}
+
+/* ---------- Stock Spotify marks ---------- */
+
+.Root__globalNav [data-testid="spotify-logo"],
+.Root__globalNav a[href="/"],
+.Root__nav-bar .main-yourLibraryX-header,
+.Root__nav-bar [data-testid="library-header"],
+.Root__now-playing-bar [aria-label="Spotify"] {
+  display: none !important;
+}
+
+/* ---------- Search bar ---------- */
+
+.mb-search {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 156px 0 32px;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(20, 20, 20, 0.94) 0%, rgba(20, 20, 20, 0) 100%);
+  pointer-events: none;
+}
+
+.mb-search-icon {
+  display: flex;
+  align-items: center;
+  color: var(--mb-muted);
+  pointer-events: none;
+}
+
+.mb-search-input {
+  pointer-events: auto;
+  width: min(520px, 56vw);
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--mb-hairline-strong);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--mb-text);
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.mb-search-input::placeholder {
+  color: var(--mb-muted);
+}
+
+.mb-search-input:focus {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.mb-search-hint {
+  margin-left: auto;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mb-muted);
+  pointer-events: none;
+}
+
+/* ---------- Settings modal ---------- */
+
+.mb-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 8, 10, 0.6);
+  padding: 32px 16px 16px;
+  box-sizing: border-box;
+  font-family: "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+.mb-modal-card {
+  width: min(520px, 100%);
+  max-height: min(78vh, 680px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--mb-hairline-strong);
+  border-radius: 16px;
+  background: #1c1c20;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+.mb-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 20px 12px;
+}
+
+.mb-modal-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--mb-text);
+}
+
+.mb-modal-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--mb-subtext);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mb-modal-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--mb-text);
+}
+
+.mb-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 0 20px 12px;
+}
+
+.mb-tab {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mb-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.mb-tab:hover {
+  color: var(--mb-text);
+}
+
+.mb-tab.is-active {
+  color: var(--mb-text);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.mb-modal-body {
+  padding: 4px 20px 20px;
+  overflow-y: auto;
+}
+
+.mb-field {
+  margin-bottom: 18px;
+}
+
+.mb-field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--mb-muted);
+}
+
+.mb-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--mb-muted);
+}
+
+.mb-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--mb-hairline-strong);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--mb-text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.mb-input:focus {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.mb-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.mb-swatch {
+  height: 38px;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: transform 0.14s var(--mb-spring), border-color 0.14s ease;
+}
+
+.mb-swatch:hover {
+  transform: translateY(-1px);
+}
+
+.mb-swatch.is-active {
+  border-color: rgba(255, 255, 255, 0.85);
+}
+
+.mb-btn {
+  margin-top: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--mb-hairline-strong);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mb-text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.mb-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.mb-btn-danger {
+  color: #ff8f9c;
+  border-color: rgba(250, 36, 60, 0.35);
+}
+
+.mb-file {
+  display: block;
+  width: 100%;
+  font-size: 12px;
+  color: var(--mb-subtext);
+}
+
+.mb-range {
+  width: 100%;
+  accent-color: var(--mb-accent);
+}
+
+.mb-range-out {
+  font-size: 11px;
+  color: var(--mb-subtext);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- Custom background ---------- */
+
+.mb-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+
+.mb-bg.is-on {
+  opacity: var(--mb-bg-opacity, 0.55);
+}
+
+.mb-bg-media {
+  position: absolute;
+  inset: -8%;
+}
+
+.mb-bg-media img,
+.mb-bg-media video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(var(--mb-bg-blur, 18px)) brightness(calc(1 - var(--mb-bg-dim, 0.35)));
+  transform: scale(1.06);
+}
+
+body.mb-has-bg .Root__top-container,
+body.mb-has-bg .Root__main-view {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* The home surface paints the default shell colour; let the background show
+   through it and keep the cards as the only opaque layer. */
+body.mb-has-bg .mb-home,
+body.mb-has-bg .mly-host {
+  background: transparent !important;
+}
+
+body.mb-has-bg .Root__nav-bar {
+  background: rgba(16, 16, 18, 0.78) !important;
+}
+
+body.mb-has-bg .Root__top-container {
+  position: relative;
+  z-index: 1;
+}
+
+/* The stock search field sits under the custom bar; hide it so it cannot
+   steal focus on mount. */
+.Root__main-view:has(.mb-search) input[data-testid="search-input"],
+.Root__main-view:has(.mb-search) .main-searchBar,
+.Root__main-view:has(.mb-search) [role="search"] {
+  display: none !important;
+}
+
+/* The stock category chip row lands under the custom bar and cannot be
+   clicked; drop it and push the results page clear of the bar. */
+.Root__main-view:has(.mb-search) .search-searchCategory-contentArea {
+  display: none !important;
+}
+
+.Root__main-view:has(.mb-search) .main-view-container__scroll-node {
+  padding-top: 58px;
 }

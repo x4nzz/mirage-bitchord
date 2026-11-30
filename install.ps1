@@ -89,22 +89,34 @@ function Invoke-Spicetify {
     }
 }
 
+function Get-ConfigValue {
+    param([Parameter(Mandatory = $true)][string]$Key)
+
+    $file = Join-Path $data "config-xpui.ini"
+    if (-not (Test-Path -LiteralPath $file)) { return "" }
+
+    $pattern = "^\s*" + [regex]::Escape($Key) + "\s*=\s*(.*)$"
+    foreach ($line in Get-Content -LiteralPath $file) {
+        if ($line -match $pattern) {
+            return $Matches[1].Trim().Trim('"')
+        }
+    }
+    return ""
+}
+
 function Add-ConfigListEntry {
     param(
         [Parameter(Mandatory = $true)][string]$Key,
         [Parameter(Mandatory = $true)][string]$Entry
     )
 
-    $raw = ""
-    try {
-        $raw = (& spicetify config $Key 2>$null | Out-String).Trim()
-    } catch {
-        $raw = ""
-    }
+    # Read the ini directly: `spicetify config <key>` prints a decorated list,
+    # and splitting that output wrote quotes back into the config file.
+    $raw = Get-ConfigValue -Key $Key
 
     $entries = @()
     if ($raw) {
-        $entries = @($raw -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $entries = @($raw -split '\|' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ })
     }
 
     if ($entries -contains $Entry) {

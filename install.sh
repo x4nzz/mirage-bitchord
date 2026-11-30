@@ -113,7 +113,9 @@ add_list_entry() {
   local key="$1"
   local entry="$2"
   local current
-  current="$(spicetify config "$key" 2>/dev/null | tr -d '\r' | head -n 1 || true)"
+  # Read the ini directly: `spicetify config <key>` prints a decorated list,
+  # and splitting that output wrote quotes back into the config file.
+  current="$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$DATA/config-xpui.ini" 2>/dev/null | head -n 1 | sed -E "s/^[^=]*=[[:space:]]*//" | tr -d '\r\"')"
 
   if [[ -n "$current" ]]; then
     if printf '%s' "$current" | tr '|' '\n' | grep -qx "$entry"; then

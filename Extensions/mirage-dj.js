@@ -23,17 +23,150 @@
      ------------------------------------------------------------ */
 
   const DEFAULT_CONFIG = {
+    provider: "auto",
     baseUrl: "https://api.openai.com/v1",
     apiKey: "",
     model: "gpt-4o-mini",
+    advanced: false,
     temperature: 0.9,
     persona:
-      "Mirage, a late-night radio DJ with a warm, unhurried voice. You know the catalogue deeply and you never oversell a track.",
+      "Vesper, a late-night radio DJ with a warm, unhurried voice. You know the catalogue deeply and you never oversell a track.",
     ttsProvider: "off", // off | browser | elevenlabs
     elevenKey: "",
     elevenVoice: "21m00Tcm4TlvDq8ikWAM",
     duckLevel: 0.22,
   };
+
+  /* Key shapes are stable enough to route on before a single request goes
+     out. Detection runs on paste and on blur; the manual dropdown only
+     overrides it when the listener opens Advanced. */
+  const PROVIDERS = {
+    anthropic: {
+      label: "Anthropic",
+      baseUrl: "https://api.anthropic.com/v1",
+      model: "claude-sonnet-4-5",
+      fallbackModel: "claude-3-5-sonnet",
+      modelsPath: "/models",
+      auth: "x-api-key",
+    },
+    openai: {
+      label: "OpenAI",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4.1-mini",
+      fallbackModel: "gpt-4o-mini",
+      modelsPath: "/models",
+      auth: "bearer",
+    },
+    google: {
+      label: "Google Gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-2.5-flash",
+      fallbackModel: "gemini-2.0-flash",
+      modelsPath: "/models",
+      auth: "bearer",
+    },
+    groq: {
+      label: "Groq",
+      baseUrl: "https://api.groq.com/openai/v1",
+      model: "llama-3.3-70b-versatile",
+      fallbackModel: "llama-3.1-8b-instant",
+      modelsPath: "/models",
+      auth: "bearer",
+    },
+    openrouter: {
+      label: "OpenRouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "anthropic/claude-3.5-sonnet",
+      fallbackModel: "openai/gpt-4o-mini",
+      modelsPath: "/models",
+      auth: "bearer",
+    },
+    xai: {
+      label: "xAI",
+      baseUrl: "https://api.x.ai/v1",
+      model: "grok-3-mini",
+      fallbackModel: "grok-2-1212",
+      modelsPath: "/models",
+      auth: "bearer",
+    },
+    ollama: {
+      label: "Ollama / LM Studio",
+      baseUrl: "http://localhost:11434/v1",
+      model: "llama3.1",
+      fallbackModel: "",
+      modelsPath: "/models",
+      auth: "bearer",
+    },
+  };
+
+  function providerMeta(id) {
+    return PROVIDERS[id] || null;
+  }
+
+  function detectProvider(rawKey, rawBase) {
+    const key = String(rawKey || "").trim();
+    const base = String(rawBase || "").trim().toLowerCase();
+    if (/^(https?:\/\/)?(127\.0\.0\.1|localhost|0\.0\.0\.0)/.test(base)) {
+      return /1234/.test(base) ? "ollama" : "ollama";
+    }
+    if (key.startsWith("sk-ant-")) return "anthropic";
+    if (key.startsWith("AIza")) return "google";
+    if (key.startsWith("gsk_")) return "groq";
+    if (key.startsWith("sk-or-v1-")) return "openrouter";
+    if (key.startsWith("xai-")) return "xai";
+    if (key.startsWith("sk-proj-")) return "openai";
+    if (key.startsWith("sk-")) return "openai";
+    if (!key && /localhost|127\.0\.0\.1/.test(base)) return "ollama";
+    return "";
+  }
+
+  /* Ask the provider what it actually serves so a stale default model never
+     reaches the request layer. Falls back silently — the picked default is
+     good enough on its own. */
+  async function verifyModels(providerId, key) {
+    const meta = providerMeta(providerId);
+    if (!meta) return null;
+    const base = String(meta.baseUrl).replace(/\/+$/, "");
+    const url = base + meta.modelsPath;
+    const headers = { "Content-Type": "application/json" };
+    if (meta.auth === "x-api-key") {
+      headers["x-api-key"] = key;
+      headers["anthropic-version"] = "2023-06-01";
+    } else {
+      headers.Authorization = "Bearer " + key;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(url, { headers, signal: controller.signal });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const list = (json && (json.data || json.models)) || [];
+      const ids = list
+        .map((item) => item && (item.id || item.name))
+        .filter(Boolean)
+        .map((id) => String(id).replace(/^models\//, ""));
+      return ids.length ? ids : null;
+    } catch (err) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function pickModel(providerId, available) {
+    const meta = providerMeta(providerId);
+    if (!meta) return "";
+    if (Array.isArray(available) && available.length) {
+      if (available.indexOf(meta.model) !== -1) return meta.model;
+      if (meta.fallbackModel && available.indexOf(meta.fallbackModel) !== -1) {
+        return meta.fallbackModel;
+      }
+      const preferred = available.find((id) => !/embed|whisper|tts|audio|image/.test(id));
+      if (preferred) return preferred;
+    }
+    return meta.model;
+  }
 
   let config = loadConfig();
 
@@ -52,11 +185,13 @@
     try {
       Spicetify.LocalStorage.set(CFG_KEY, JSON.stringify(config));
     } catch (err) {
-      console.warn("[Mirage DJ] config save failed", err);
+      console.warn("[Vesper] config save failed", err);
     }
   }
 
   function hasKey() {
+    /* A local server needs no credential; every hosted provider does. */
+    if (activeProvider() === "ollama") return true;
     return typeof config.apiKey === "string" && config.apiKey.trim().length > 8;
   }
 
@@ -81,7 +216,7 @@
     try {
       Spicetify.Player.setVolume(clamped);
     } catch (err) {
-      console.warn("[Mirage DJ] volume set failed", err);
+      console.warn("[Vesper] volume set failed", err);
     }
   }
 
@@ -220,7 +355,7 @@
           await Spicetify.Platform.PlayerAPI.addToQueue([{ uri }]);
           queued.push(uri);
         } catch (inner) {
-          console.warn("[Mirage DJ] queue failed", uri, inner);
+          console.warn("[Vesper] queue failed", uri, inner);
         }
       }
     }
@@ -361,7 +496,64 @@
     ].join("\n");
   }
 
+  function activeProvider() {
+    const forced = config.provider && config.provider !== "auto" ? config.provider : "";
+    if (forced && providerMeta(forced)) return forced;
+    return detectProvider(config.apiKey, config.baseUrl) || "openai";
+  }
+
+  async function anthropicCompletion(messages, model) {
+    const base = String(config.baseUrl || PROVIDERS.anthropic.baseUrl).replace(/\/+$/, "");
+    const system = messages
+      .filter((m) => m.role === "system")
+      .map((m) => m.content)
+      .join("\n\n");
+    const turns = messages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({ role: m.role, content: String(m.content || "") }));
+
+    const res = await fetch(base + "/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": String(config.apiKey || "").trim(),
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 1024,
+        system: system || undefined,
+        messages: turns,
+      }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      const error = new Error("API " + res.status + ": " + text.slice(0, 400));
+      error.status = res.status;
+      error.body = text;
+      throw error;
+    }
+
+    const json = await res.json();
+    const text = (json.content || [])
+      .filter((part) => part && part.type === "text")
+      .map((part) => part.text)
+      .join("")
+      .trim();
+
+    return { choices: [{ message: { role: "assistant", content: text } }] };
+  }
+
   async function chatCompletion(messages, withTools) {
+    const provider = activeProvider();
+    if (provider === "anthropic") {
+      /* Anthropic's native API is not OpenAI-shaped; it takes the JSON
+         plan path instead of tool calls. */
+      return anthropicCompletion(messages, config.model || PROVIDERS.anthropic.model);
+    }
+
     const base = String(config.baseUrl || DEFAULT_CONFIG.baseUrl).replace(/\/+$/, "");
     const endpoint = base + "/chat/completions";
     const body = {
@@ -690,6 +882,8 @@
     backdrop-filter: blur(30px) saturate(170%);
     box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255,255,255,0.06);
     color: #fff; overflow: hidden;
+    /* Keep clear of the Windows caption buttons overlay. */
+    margin: 24px 12px 12px;
     transform: translateY(10px) scale(0.99);
     transition: transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1.02);
   }
@@ -785,6 +979,24 @@
   .mbdj-text:focus, .mbdj-select:focus { border-color: rgba(255,255,255,0.28); }
   .mbdj-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .mbdj-note { font-size: 10.5px; color: #7c7c84; line-height: 1.45; margin-top: 2px; }
+  .mbdj-detect {
+    margin-top: 7px; padding: 7px 9px; border-radius: 8px;
+    border: 1px dashed rgba(255,255,255,0.14);
+    font-size: 11px; color: #8b8b93; line-height: 1.4;
+  }
+  .mbdj-detect-ok {
+    border-style: solid; border-color: rgba(250,36,60,0.4);
+    color: #f6d9dd; background: rgba(250,36,60,0.10);
+  }
+  .mbdj-adv-toggle {
+    width: 100%; margin: 2px 0 10px; padding: 7px; border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.10); background: transparent;
+    color: #9a9aa2; font: inherit; font-size: 11px; cursor: pointer;
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+  .mbdj-adv-toggle:hover { color: #fff; border-color: rgba(255,255,255,0.22); }
+  .mbdj-adv-box { display: none; padding: 12px; margin-bottom: 12px; border-radius: 10px; background: rgba(0,0,0,0.22); }
+  .mbdj-adv-box.mbdj-show { display: block; }
   .mbdj-save {
     width: 100%; margin-top: 4px; padding: 10px; border-radius: 9px;
     border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.10);
@@ -952,45 +1164,171 @@
   function bindSettings() {
     const get = (id) => settingsEl.querySelector("#" + id);
 
-    const fields = [
-      ["mbdj-base", "baseUrl"],
-      ["mbdj-key", "apiKey"],
-      ["mbdj-model", "model"],
-      ["mbdj-persona", "persona"],
-      ["mbdj-eleven-key", "elevenKey"],
-      ["mbdj-eleven-voice", "elevenVoice"],
-    ];
+    const detectEl = get("mbdj-detect");
+    const keyInput = get("mbdj-key");
+    const baseInput = get("mbdj-base");
+    const modelInput = get("mbdj-model");
+    const providerSelect = get("mbdj-provider");
+    const advBox = get("mbdj-advanced-box");
+    const advToggle = get("mbdj-advanced-toggle");
+    const temp = get("mbdj-temp");
+    const duck = get("mbdj-duck");
+    const tts = get("mbdj-tts");
+    const persona = get("mbdj-persona");
+    const elevenKey = get("mbdj-eleven-key");
+    const elevenVoice = get("mbdj-eleven-voice");
 
-    for (const [id, key] of fields) {
-      const input = get(id);
-      if (!input) continue;
-      input.value = config[key] || "";
-      input.addEventListener("input", () => {
-        config[key] = input.value;
+    const paintAdvanced = () => {
+      if (advBox) advBox.classList.toggle("mbdj-show", Boolean(config.advanced));
+      if (advToggle) advToggle.textContent = config.advanced ? "Hide advanced" : "Advanced";
+    };
+
+    const paintDetect = (text, tone) => {
+      if (!detectEl) return;
+      detectEl.textContent = text;
+      detectEl.className = "mbdj-detect" + (tone ? " mbdj-detect-" + tone : "");
+    };
+
+    const syncFields = () => {
+      if (keyInput) keyInput.value = config.apiKey || "";
+      if (baseInput) baseInput.value = config.baseUrl || "";
+      if (modelInput) modelInput.value = config.model || "";
+      if (providerSelect) providerSelect.value = config.provider || "auto";
+      if (temp) temp.value = String(config.temperature);
+      if (duck) duck.value = String(config.duckLevel);
+      if (tts) tts.value = config.ttsProvider;
+      if (persona) persona.value = config.persona || "";
+      if (elevenKey) elevenKey.value = config.elevenKey || "";
+      if (elevenVoice) elevenVoice.value = config.elevenVoice || "";
+      paintAdvanced();
+    };
+
+    let detectToken = 0;
+
+    const runDetect = async (verify) => {
+      const token = ++detectToken;
+      const detected = detectProvider(config.apiKey, config.baseUrl);
+      const id =
+        config.provider && config.provider !== "auto" && providerMeta(config.provider)
+          ? config.provider
+          : detected;
+      const meta = providerMeta(id);
+
+      if (!meta) {
+        paintDetect(
+          config.apiKey ? "Key not recognised — open Advanced to set the endpoint." : "No key yet.",
+          ""
+        );
+        return;
+      }
+
+      config.baseUrl = meta.baseUrl;
+      if (!config.model) config.model = meta.model;
+      syncFields();
+      paintDetect(meta.label + " · " + config.model, "ok");
+
+      if (!verify || !config.apiKey) return;
+      const models = await verifyModels(id, config.apiKey);
+      if (token !== detectToken || !models) return;
+      const chosen = pickModel(id, models);
+      if (chosen && chosen !== config.model) {
+        config.model = chosen;
+        if (modelInput) modelInput.value = chosen;
+        saveConfig();
+      }
+      paintDetect(meta.label + " · " + config.model + " · verified", "ok");
+    };
+
+    if (keyInput) {
+      let keyTimer = null;
+      keyInput.addEventListener("input", () => {
+        config.apiKey = keyInput.value.trim();
+        clearTimeout(keyTimer);
+        keyTimer = setTimeout(() => {
+          runDetect(false);
+          saveConfig();
+        }, 320);
+      });
+      keyInput.addEventListener("blur", () => {
+        config.apiKey = keyInput.value.trim();
+        runDetect(true);
+        saveConfig();
       });
     }
 
-    const temp = get("mbdj-temp");
+    if (baseInput) {
+      baseInput.addEventListener("input", () => {
+        config.baseUrl = baseInput.value.trim();
+      });
+      baseInput.addEventListener("blur", () => {
+        config.baseUrl = baseInput.value.trim();
+        runDetect(Boolean(config.apiKey));
+        saveConfig();
+      });
+    }
+
+    if (modelInput) {
+      modelInput.addEventListener("input", () => {
+        config.model = modelInput.value.trim();
+        saveConfig();
+      });
+    }
+
+    if (providerSelect) {
+      providerSelect.addEventListener("change", () => {
+        config.provider = providerSelect.value;
+        const meta = providerMeta(config.provider);
+        if (meta) {
+          config.baseUrl = meta.baseUrl;
+          config.model = meta.model;
+        }
+        syncFields();
+        runDetect(Boolean(config.apiKey));
+        saveConfig();
+      });
+    }
+
+    if (advToggle) {
+      advToggle.addEventListener("click", () => {
+        config.advanced = !config.advanced;
+        paintAdvanced();
+        saveConfig();
+      });
+    }
+
     if (temp) {
-      temp.value = String(config.temperature);
       temp.addEventListener("input", () => {
         config.temperature = Number(temp.value) || DEFAULT_CONFIG.temperature;
       });
     }
 
-    const duck = get("mbdj-duck");
     if (duck) {
-      duck.value = String(config.duckLevel);
       duck.addEventListener("input", () => {
         config.duckLevel = Number(duck.value) || DEFAULT_CONFIG.duckLevel;
       });
     }
 
-    const tts = get("mbdj-tts");
     if (tts) {
-      tts.value = config.ttsProvider;
       tts.addEventListener("change", () => {
         config.ttsProvider = tts.value;
+      });
+    }
+
+    if (persona) {
+      persona.addEventListener("input", () => {
+        config.persona = persona.value;
+      });
+    }
+
+    if (elevenKey) {
+      elevenKey.addEventListener("input", () => {
+        config.elevenKey = elevenKey.value;
+      });
+    }
+
+    if (elevenVoice) {
+      elevenVoice.addEventListener("input", () => {
+        config.elevenVoice = elevenVoice.value;
       });
     }
 
@@ -1001,22 +1339,26 @@
         closeSettings();
         appendMessage("system", "Settings saved.");
         try {
-          Spicetify.showNotification("Mirage DJ settings saved");
+          Spicetify.showNotification("Vesper settings saved");
         } catch (err) {
           /* notification unavailable */
         }
       });
     }
+
+    syncFields();
+    if (config.apiKey) runDetect(false);
+    else paintDetect("No key yet.", "");
   }
 
   function buildPanel() {
     overlay = el("div", { class: "mbdj-overlay" });
 
     const head = el("div", { class: "mbdj-head" }, [
-      el("div", { class: "mbdj-mark", text: "M" }),
+      el("div", { class: "mbdj-mark", text: "V" }),
       el("div", {}, [
-        el("div", { class: "mbdj-title", text: "Mirage DJ" }),
-        el("div", { class: "mbdj-sub", text: "AI programming · Ctrl+J" }),
+        el("div", { class: "mbdj-title", text: "Vesper" }),
+        el("div", { class: "mbdj-sub", text: "AI DJ · Ctrl+J" }),
       ]),
       el("div", { class: "mbdj-spacer" }),
       (dotEl = el("div", { class: "mbdj-dot" })),
@@ -1054,7 +1396,7 @@
     logEl.appendChild(
       el("div", {
         class: "mbdj-msg mbdj-system",
-        text: "Mirage is on the air. Ask for a mood, a decade, a segue, or a whole set.",
+        text: "Vesper is on the air. Ask for a mood, a decade, a segue, or a whole set.",
       })
     );
 
@@ -1087,7 +1429,7 @@
 
     inputEl = el("textarea", {
       class: "mbdj-input",
-      placeholder: "Ask Mirage… (Ctrl+Enter to send)",
+      placeholder: "Ask Vesper — a mood, a decade, a whole set (Ctrl+Enter)",
       rows: "1",
     });
     inputEl.addEventListener("input", () => {
@@ -1113,30 +1455,54 @@
 
     settingsEl = el("div", { class: "mbdj-settings" }, [
       el("div", { class: "mbdj-field" }, [
-        el("label", { class: "mbdj-label", text: "API base URL" }),
-        el("input", {
-          id: "mbdj-base",
-          class: "mbdj-text",
-          type: "text",
-          spellcheck: "false",
-          placeholder: "https://api.openai.com/v1",
-        }),
-        el("div", { class: "mbdj-note", text: "Any OpenAI-compatible endpoint: OpenAI, Groq, OpenRouter, a local server." }),
-      ]),
-      el("div", { class: "mbdj-field" }, [
         el("label", { class: "mbdj-label", text: "API key" }),
-        el("input", { id: "mbdj-key", class: "mbdj-text", type: "password", spellcheck: "false", placeholder: "sk-…" }),
-        el("div", { class: "mbdj-note", text: "Stored in Spicetify LocalStorage on this machine only." }),
+        el("input", {
+          id: "mbdj-key",
+          class: "mbdj-text",
+          type: "password",
+          spellcheck: "false",
+          placeholder: "sk-…  ·  sk-ant-…  ·  AIza…  ·  gsk_…  ·  xai-…",
+        }),
+        el("div", { class: "mbdj-note", text: "Paste any provider key — Vesper detects it and picks a model." }),
+        el("div", { id: "mbdj-detect", class: "mbdj-detect", text: "No key yet." }),
       ]),
-      el("div", { class: "mbdj-row2" }, [
+      el("button", {
+        id: "mbdj-advanced-toggle",
+        class: "mbdj-adv-toggle",
+        type: "button",
+        text: "Advanced",
+      }),
+      el("div", { id: "mbdj-advanced-box", class: "mbdj-adv-box" }, [
+        el("div", { class: "mbdj-field" }, [
+          el("label", { class: "mbdj-label", text: "Provider" }),
+          el(
+            "select",
+            { id: "mbdj-provider", class: "mbdj-select" },
+            [{ id: "auto", label: "Auto-detect" }]
+              .concat(
+                Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label }))
+              )
+              .map((option) => el("option", { value: option.id, text: option.label }))
+          ),
+        ]),
+        el("div", { class: "mbdj-field" }, [
+          el("label", { class: "mbdj-label", text: "API base URL" }),
+          el("input", {
+            id: "mbdj-base",
+            class: "mbdj-text",
+            type: "text",
+            spellcheck: "false",
+            placeholder: "https://api.openai.com/v1",
+          }),
+        ]),
         el("div", { class: "mbdj-field" }, [
           el("label", { class: "mbdj-label", text: "Model" }),
           el("input", { id: "mbdj-model", class: "mbdj-text", type: "text", spellcheck: "false" }),
         ]),
-        el("div", { class: "mbdj-field" }, [
-          el("label", { class: "mbdj-label", text: "Temperature" }),
-          el("input", { id: "mbdj-temp", class: "mbdj-text", type: "number", min: "0", max: "2", step: "0.1" }),
-        ]),
+      ]),
+      el("div", { class: "mbdj-field" }, [
+        el("label", { class: "mbdj-label", text: "Temperature" }),
+        el("input", { id: "mbdj-temp", class: "mbdj-text", type: "number", min: "0", max: "2", step: "0.1" }),
       ]),
       el("div", { class: "mbdj-field" }, [
         el("label", { class: "mbdj-label", text: "DJ persona" }),
@@ -1210,7 +1576,7 @@
     fallbackButton = el("button", {
       class: "mbdj-fallback-btn",
       type: "button",
-      title: "Mirage DJ (Ctrl+J)",
+      title: "Vesper (Ctrl+J)",
       html: ICON_MIC,
       onclick: toggle,
     });
@@ -1219,20 +1585,14 @@
   }
 
   function registerTrigger() {
+    /* The Mirage theme owns the pill trigger; the topbar button is only a
+       fallback for a stock Spotify shell. */
     try {
       if (Spicetify.Topbar && typeof Spicetify.Topbar.Button === "function") {
-        Spicetify.Topbar.Button("Mirage DJ", ICON_MIC, toggle, false);
-        return;
+        Spicetify.Topbar.Button("Vesper", ICON_MIC, toggle, false);
       }
     } catch (err) {
-      console.warn("[Mirage DJ] topbar registration failed", err);
-    }
-
-    if (!injectFallbackButton()) {
-      const timer = setInterval(() => {
-        if (injectFallbackButton()) clearInterval(timer);
-      }, 1500);
-      setTimeout(() => clearInterval(timer), 30000);
+      console.warn("[Vesper] topbar registration failed", err);
     }
   }
 
@@ -1263,7 +1623,7 @@
         refreshNowPlaying();
       });
     } catch (err) {
-      console.warn("[Mirage DJ] player listener failed", err);
+      console.warn("[Vesper] player listener failed", err);
     }
 
     try {
@@ -1281,7 +1641,10 @@
     document.addEventListener("keydown", keyHandler, true);
     registerTrigger();
 
-    const timer = setInterval(refreshNowPlaying, 5000);
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      if (overlay && overlay.classList.contains("mbdj-open")) refreshNowPlaying();
+    }, 5000);
 
     window.__mirageDJ = {
       version: VERSION,
@@ -1324,7 +1687,7 @@
     };
 
     var api = window.__mirageDJ;
-    console.log("[Mirage DJ] v" + VERSION + " ready — Ctrl+J");
+    console.log("[Vesper] v" + VERSION + " ready — Ctrl+J");
   }
 
   if (!window.Spicetify || !Spicetify.Player) {

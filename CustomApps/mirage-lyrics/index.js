@@ -354,7 +354,77 @@
     { id: "spotify", label: "Spotify", run: fromSpotify },
   ];
 
+  /* LRU, capped at 100 tracks. The theme runtime prefetches on every
+     songchange into the same localStorage keys, so opening the view is
+     usually a cache hit. */
+  var LYR_CACHE_LIMIT = 100;
+  var LYR_CACHE_PREFIX = "mly:lyr:";
+  var LYR_INDEX_KEY = "mly:lyr:index";
   var lyricsCache = new Map();
+
+  function cacheIndex() {
+    try {
+      var raw = Spicetify.LocalStorage.get(LYR_INDEX_KEY);
+      var list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function persistLyrics(uri, payload) {
+    try {
+      var index = cacheIndex().filter(function (key) {
+        return key !== uri;
+      });
+      index.push(uri);
+      while (index.length > LYR_CACHE_LIMIT) {
+        var evicted = index.shift();
+        Spicetify.LocalStorage.set(LYR_CACHE_PREFIX + evicted, "");
+      }
+      Spicetify.LocalStorage.set(LYR_CACHE_PREFIX + uri, JSON.stringify(payload));
+      Spicetify.LocalStorage.set(LYR_INDEX_KEY, JSON.stringify(index));
+    } catch (err) {
+      /* quota or storage disabled */
+    }
+  }
+
+  function readPersisted(uri) {
+    try {
+      var raw = Spicetify.LocalStorage.get(LYR_CACHE_PREFIX + uri);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.lines) || !parsed.lines.length) return null;
+      return parsed;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function withTimeout(promise, ms) {
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        resolve(null);
+      }, ms);
+      Promise.resolve(promise).then(
+        function (value) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        },
+        function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(null);
+        }
+      );
+    });
+  }
 
   async function fetchLyrics(track, preferred, bypassCache) {
     var order = PROVIDERS.slice();
@@ -370,35 +440,43 @@
     }
 
     var key = track.uri + "|" + (preferred || "auto");
-    if (!bypassCache && lyricsCache.has(key)) return lyricsCache.get(key);
-
-    var fallback = null;
-
-    for (var i = 0; i < order.length; i++) {
-      var result = null;
-      try {
-        result = await order[i].run(track);
-      } catch (err) {
-        result = null;
-      }
-      if (result && result.lines && result.lines.length) {
-        if (result.synced) {
-          if (lyricsCache.size > 40) lyricsCache.clear();
-          lyricsCache.set(key, result);
-          return result;
+    if (!bypassCache) {
+      if (lyricsCache.has(key)) return lyricsCache.get(key);
+      if (!preferred || preferred === "auto") {
+        var stored = readPersisted(track.uri);
+        if (stored) {
+          lyricsCache.set(key, stored);
+          return stored;
         }
-        if (!fallback) fallback = result;
       }
     }
 
-    if (fallback) {
-      if (lyricsCache.size > 40) lyricsCache.clear();
-      lyricsCache.set(key, fallback);
-      return fallback;
+    /* Every provider is queried at once; the slowest one only costs its own
+       timeout instead of blocking the ones behind it. */
+    var settled = await Promise.all(
+      order.map(function (provider) {
+        return withTimeout(provider.run(track), 4500);
+      })
+    );
+
+    var pick = null;
+    for (var i = 0; i < settled.length; i++) {
+      var result = settled[i];
+      if (!result || !result.lines || !result.lines.length) continue;
+      if (result.synced) {
+        pick = result;
+        break;
+      }
+      if (!pick) pick = result;
     }
 
-    lyricsCache.set(key, null);
-    return null;
+    if (lyricsCache.size >= LYR_CACHE_LIMIT) {
+      var oldest = lyricsCache.keys().next().value;
+      lyricsCache.delete(oldest);
+    }
+    lyricsCache.set(key, pick);
+    if (pick && (!preferred || preferred === "auto")) persistLyrics(track.uri, pick);
+    return pick;
   }
 
   /* ------------------------------------------------------------
@@ -594,6 +672,7 @@
             .join(", ") ||
           "",
         album: meta.album_title || (item.album && item.album.name) || "",
+        canvas: meta["canvas.url"] || "",
         durationMs:
           (item.duration && item.duration.milliseconds) ||
           (Spicetify.Player.getDuration && Spicetify.Player.getDuration()) ||
@@ -727,54 +806,34 @@
       var line = props.line;
       var nextTime = props.nextTime;
       var offset = props.offset;
-      var state = useState(progressMs());
-      var now = state[0];
-      var setNow = state[1];
+      var ref = useRef(null);
 
+      /* One rAF writes a CSS variable on this node. No React state, so the
+         component renders exactly once per line and the paint stays on the
+         compositor. */
       useEffect(function () {
-        var id = setInterval(function () {
-          setNow(progressMs());
-        }, 50);
-        return function () {
-          clearInterval(id);
+        var node = ref.current;
+        if (!node) return;
+        var raf = 0;
+        var span = Math.max(700, (nextTime > 0 ? nextTime : line.time + 4200) - line.time);
+        var last = -1;
+
+        var paint = function () {
+          var pct = clamp((progressMs() + offset - line.time) / span, 0, 1);
+          if (Math.abs(pct - last) > 0.002) {
+            last = pct;
+            node.style.setProperty("--mly-fill", (pct * 100).toFixed(1) + "%");
+          }
+          raf = requestAnimationFrame(paint);
         };
-      }, [line.time]);
 
-      var span = Math.max(700, (nextTime > 0 ? nextTime : line.time + 4200) - line.time);
-      var fraction = clamp((now + offset - line.time) / span, 0, 1);
+        raf = requestAnimationFrame(paint);
+        return function () {
+          cancelAnimationFrame(raf);
+        };
+      }, [line.time, nextTime, offset]);
 
-      var words = line.text.split(/\s+/).filter(Boolean);
-      var total = words.reduce(function (sum, word) {
-        return sum + word.length;
-      }, 0) || 1;
-
-      var cursor = 0;
-      var nodes = words.map(function (word, index) {
-        var from = cursor / total;
-        cursor += word.length;
-        var to = cursor / total;
-        var local = clamp((fraction - from) / Math.max(0.0001, to - from), 0, 1);
-        var pct = (local * 100).toFixed(2) + "%";
-        return h(
-          "span",
-          {
-            key: index,
-            className: "mly-word",
-            style: {
-              backgroundImage:
-                "linear-gradient(90deg, #ffffff 0%, #ffffff " +
-                pct +
-                ", rgba(255,255,255,0.38) " +
-                pct +
-                ", rgba(255,255,255,0.38) 100%)",
-            },
-          },
-          word,
-          index < words.length - 1 ? " " : ""
-        );
-      });
-
-      return h("span", { className: "mly-line-text" }, nodes);
+      return h("span", { className: "mly-line-text mly-fillword", ref: ref }, line.text);
     }
 
     var LyricLine = memo(
@@ -788,14 +847,21 @@
         var nextTime = props.nextTime;
         var onSeek = props.onSeek;
 
+        var abs = Math.abs(distance);
         var style = {
           opacity: active
             ? 1
             : synced
-            ? Math.max(0.12, 0.58 - Math.abs(distance) * 0.075)
+            ? Math.max(0.16, 0.58 - abs * 0.07)
             : 0.82,
-          filter: active ? "none" : "blur(" + Math.min(2.2, Math.abs(distance) * 0.38) + "px)",
-          transform: "scale(" + (active ? 1 : Math.max(0.94, 1 - Math.abs(distance) * 0.006)) + ")",
+          /* translate + scale only: no per-line blur filters, so 40+ lines
+             stay on the compositor. */
+          transform:
+            "translate3d(0," +
+            (active ? 0 : Math.min(12, abs * 1.6)) +
+            "px,0) scale(" +
+            (active ? 1 : Math.max(0.965, 1 - abs * 0.004)) +
+            ")",
         };
 
         var body = active && synced
@@ -856,6 +922,78 @@
       );
     }
 
+    /* Spotify ships an official looping canvas for a lot of releases. It is
+       already in the track metadata, so no request is needed; play it over
+       the still cover and pause it whenever the window is hidden. */
+    function Cover(props) {
+      var track = props.track;
+      var ref = useRef(null);
+      var state = useState(false);
+      var ready = state[0];
+      var setReady = state[1];
+
+      useEffect(
+        function () {
+          setReady(false);
+          var video = ref.current;
+          if (!video) return;
+
+          var onReady = function () {
+            setReady(true);
+          };
+          video.addEventListener("canplay", onReady);
+
+          var onVisibility = function () {
+            if (document.hidden) {
+              try {
+                video.pause();
+              } catch (err) {
+                /* already paused */
+              }
+            } else {
+              Promise.resolve(video.play()).catch(function () {});
+            }
+          };
+          document.addEventListener("visibilitychange", onVisibility);
+
+          return function () {
+            video.removeEventListener("canplay", onReady);
+            document.removeEventListener("visibilitychange", onVisibility);
+            try {
+              video.pause();
+              video.removeAttribute("src");
+              video.load();
+            } catch (err) {
+              /* node already detached */
+            }
+          };
+        },
+        [track && track.uri]
+      );
+
+      if (!track) return h("div", { className: "mly-cover mly-cover-empty" });
+      if (!track.image) return h("div", { className: "mly-cover mly-cover-empty" });
+
+      return h(
+        "div",
+        { className: "mly-cover" + (track.canvas ? " mly-cover-motion" : "") },
+        h("img", { className: "mly-cover-img", src: track.image, alt: "" }),
+        track.canvas
+          ? h("video", {
+              key: track.uri,
+              ref: ref,
+              className: "mly-cover-video" + (ready ? " mly-cover-video-in" : ""),
+              src: track.canvas,
+              autoPlay: true,
+              loop: true,
+              muted: true,
+              playsInline: true,
+              preload: "auto",
+            })
+          : null
+      );
+    }
+
     function Header(props) {
       var track = props.track;
       var lyrics = props.lyrics;
@@ -870,8 +1008,25 @@
       return h(
         "header",
         { className: "mly-header" },
+        h(
+          "button",
+          {
+            className: "mly-close",
+            type: "button",
+            title: "Back",
+            "aria-label": "Close lyrics",
+            onClick: function () {
+              try {
+                Spicetify.Platform.History.goBack();
+              } catch (err) {
+                Spicetify.Platform.History.push("/");
+              }
+            },
+          },
+          "←"
+        ),
         track && track.image
-          ? h("img", { className: "mly-cover", src: track.image, alt: "" })
+          ? h(Cover, { track: track })
           : h("div", { className: "mly-cover mly-cover-empty" }),
         h(
           "div",
@@ -911,6 +1066,179 @@
             onClick: onRefresh,
           })
         )
+      );
+    }
+
+    function PlayerBar(props) {
+      var playingState = useState(false);
+      var playing = playingState[0];
+      var setPlaying = playingState[1];
+      var shuffleState = useState(false);
+      var shuffle = shuffleState[0];
+      var setShuffle = shuffleState[1];
+      var repeatState = useState(0);
+      var repeat = repeatState[0];
+      var setRepeat = repeatState[1];
+      var volumeState = useState(1);
+      var volume = volumeState[0];
+      var setVolume = volumeState[1];
+
+      useEffect(function () {
+        var sync = function () {
+          try {
+            setPlaying(Boolean(Spicetify.Player.isPlaying()));
+            if (typeof Spicetify.Player.getShuffle === "function") setShuffle(Boolean(Spicetify.Player.getShuffle()));
+            if (typeof Spicetify.Player.getRepeat === "function") setRepeat(Number(Spicetify.Player.getRepeat()) || 0);
+            if (typeof Spicetify.Player.getVolume === "function") setVolume(Number(Spicetify.Player.getVolume()) || 0);
+          } catch (err) {
+            /* player not ready */
+          }
+        };
+
+        sync();
+        var off = [];
+        try {
+          off.push(Spicetify.Player.addEventListener("onplaypause", sync));
+          off.push(Spicetify.Player.addEventListener("songchange", sync));
+        } catch (err) {
+          /* older event api */
+        }
+        return function () {
+          off.forEach(function (unlisten) {
+            try {
+              if (typeof unlisten === "function") unlisten();
+            } catch (err) {
+              /* listener already detached */
+            }
+          });
+        };
+      }, []);
+
+      var call = function (fn) {
+        try {
+          fn();
+        } catch (err) {
+          /* control unavailable in this build */
+        }
+      };
+
+      var repeatLabel = repeat === 0 ? "Repeat off" : repeat === 1 ? "Repeat context" : "Repeat track";
+
+      return h(
+        "div",
+        { className: "mly-player" },
+        h("button", {
+          className: "mly-pbtn mly-pbtn-toggle" + (shuffle ? " is-on" : ""),
+          type: "button",
+          title: "Shuffle",
+          "aria-label": "Shuffle",
+          onClick: function () {
+            call(function () {
+              Spicetify.Player.toggleShuffle();
+            });
+          },
+          text: "⤨",
+        }),
+        h("button", {
+          className: "mly-pbtn",
+          type: "button",
+          title: "Previous",
+          "aria-label": "Previous",
+          onClick: function () {
+            call(function () {
+              Spicetify.Player.back();
+            });
+          },
+          text: "⏮",
+        }),
+        h("button", {
+          className: "mly-pbtn mly-pbtn-play",
+          type: "button",
+          title: playing ? "Pause" : "Play",
+          "aria-label": playing ? "Pause" : "Play",
+          onClick: function () {
+            call(function () {
+              Spicetify.Player.togglePlay();
+            });
+          },
+          text: playing ? "❚❚" : "▶",
+        }),
+        h("button", {
+          className: "mly-pbtn",
+          type: "button",
+          title: "Next",
+          "aria-label": "Next",
+          onClick: function () {
+            call(function () {
+              Spicetify.Player.next();
+            });
+          },
+          text: "⏭",
+        }),
+        h("button", {
+          className: "mly-pbtn mly-pbtn-toggle" + (repeat ? " is-on" : ""),
+          type: "button",
+          title: repeatLabel,
+          "aria-label": repeatLabel,
+          onClick: function () {
+            call(function () {
+              Spicetify.Player.toggleRepeat();
+            });
+          },
+          text: repeat === 2 ? "↻¹" : "↻",
+        }),
+        h("div", { className: "mly-pbar-spacer" }),
+        h(
+          "div",
+          { className: "mly-pbar-volume" },
+          h("span", { className: "mly-pbar-volicon", text: volume > 0.02 ? "🔊" : "🔇" }),
+          h("input", {
+            className: "mly-pbar-range",
+            type: "range",
+            min: "0",
+            max: "100",
+            step: "1",
+            value: String(Math.round(volume * 100)),
+            "aria-label": "Volume",
+            onChange: function (event) {
+              var next = Number(event.target.value) / 100;
+              call(function () {
+                Spicetify.Player.setVolume(next);
+              });
+              setVolume(next);
+            },
+          })
+        ),
+        h(
+          "select",
+          {
+            className: "mly-pbar-source",
+            value: props.provider,
+            "aria-label": "Lyrics source",
+            onChange: function (event) {
+              props.onProvider(event.target.value);
+            },
+          },
+          [
+            h("option", { value: "auto", text: "Auto source" }),
+            h("option", { value: "lrclib", text: "LRCLIB" }),
+            h("option", { value: "netease", text: "NetEase" }),
+            h("option", { value: "kugou", text: "Kugou" }),
+            h("option", { value: "spotify", text: "Spotify" }),
+          ]
+        ),
+        h("button", {
+          className: "mly-pbtn",
+          type: "button",
+          title: "Queue",
+          "aria-label": "Queue",
+          onClick: function () {
+            if (window.__mirageTheme && typeof window.__mirageTheme.openQueue === "function") {
+              window.__mirageTheme.openQueue();
+            }
+          },
+          text: "☰",
+        })
       );
     }
 
@@ -1198,6 +1526,10 @@
             },
           }),
           h("div", { className: "mly-body" }, body),
+          h(PlayerBar, {
+            provider: provider,
+            onProvider: setProvider,
+          }),
           h(Footer, {
             offset: offset,
             synced: !!(lyrics && lyrics.synced),
@@ -1284,19 +1616,57 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 22px 34px 14px;
+    /* Right padding keeps the controls clear of the Windows caption buttons. */
+    padding: 20px 172px 14px 24px;
     min-width: 0;
   }
+  .mly-close {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.10);
+    background: rgba(255,255,255,0.06);
+    color: rgba(255,255,255,0.85);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 160ms ease, transform 160ms cubic-bezier(0.2,0.9,0.25,1.02);
+  }
+  .mly-close:hover { background: rgba(255,255,255,0.12); transform: scale(1.05); }
+  .mly-close:active { transform: scale(0.94); }
   .mly-cover {
+    position: relative;
     width: 54px;
     height: 54px;
     border-radius: 8px;
-    object-fit: cover;
+    overflow: hidden;
     flex-shrink: 0;
     box-shadow: 0 8px 24px rgba(0,0,0,0.4);
     background: rgba(255,255,255,0.06);
   }
-  .mly-cover-empty { border: 1px solid rgba(255,255,255,0.08); }
+  .mly-cover-img,
+  .mly-cover-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .mly-cover-video {
+    opacity: 0;
+    transition: opacity 600ms ease;
+  }
+  .mly-cover-video-in { opacity: 1; }
+  .mly-cover-empty {
+    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(255,255,255,0.04);
+  }
   .mly-head-text { min-width: 0; flex: 1; }
   .mly-title {
     font-size: 16px;
@@ -1364,7 +1734,7 @@
 
   .mly-body { position: relative; flex: 1; min-height: 0; }
 
-  .mly-scroll { position: absolute; inset: 0; overflow: hidden; }
+  .mly-scroll { position: absolute; inset: 0; overflow: hidden; contain: layout style paint; }
   .mly-lines {
     position: relative;
     padding: 40vh 34px 46vh;
@@ -1382,7 +1752,7 @@
     letter-spacing: -0.02em;
     color: #fff;
     transform-origin: left center;
-    transition: opacity 420ms ease, filter 420ms ease, transform 520ms cubic-bezier(0.22,1,0.36,1);
+    transition: opacity 420ms ease, transform 520ms cubic-bezier(0.22,1,0.36,1);
     cursor: default;
     white-space: pre-wrap;
     overflow-wrap: break-word;
@@ -1394,8 +1764,16 @@
     text-shadow: 0 2px 24px rgba(0,0,0,0.35);
   }
   .mly-line-text { display: inline; }
-  .mly-word {
-    display: inline;
+  /* One gradient per active line, driven by a CSS variable the rAF writes.
+     No per-word nodes, no per-frame React render. */
+  .mly-fillword {
+    background-image: linear-gradient(
+      90deg,
+      #ffffff 0%,
+      #ffffff var(--mly-fill, 0%),
+      rgba(255,255,255,0.38) var(--mly-fill, 0%),
+      rgba(255,255,255,0.38) 100%
+    );
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -1448,6 +1826,61 @@
     0% { background-position: 140% 0; }
     100% { background-position: -40% 0; }
   }
+
+  .mly-player {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 156px 10px 34px;
+    padding: 9px 14px;
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 14px;
+    background: rgba(255,255,255,0.055);
+  }
+  .mly-pbtn {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255,255,255,0.74);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease, transform 150ms cubic-bezier(0.2,0.9,0.25,1.02);
+  }
+  .mly-pbtn:hover { background: rgba(255,255,255,0.10); color: #fff; transform: scale(1.06); }
+  .mly-pbtn:active { transform: scale(0.94); }
+  .mly-pbtn.is-on { color: #fff; background: rgba(255,255,255,0.14); }
+  .mly-pbtn-play {
+    width: 44px;
+    height: 44px;
+    font-size: 12px;
+    color: #fff;
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.18);
+  }
+  .mly-pbtn-play:hover { background: rgba(255,255,255,0.2); }
+  .mly-pbar-spacer { flex: 1; }
+  .mly-pbar-volume { display: flex; align-items: center; gap: 8px; }
+  .mly-pbar-volicon { font-size: 11px; opacity: 0.7; }
+  .mly-pbar-range { width: 96px; accent-color: #fff; }
+  .mly-pbar-source {
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px;
+    background: rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.8);
+    font: inherit;
+    font-size: 11px;
+    outline: none;
+  }
+  .mly-pbar-source option { background: #1a1a1e; color: #fff; }
 
   .mly-footer {
     display: flex;
