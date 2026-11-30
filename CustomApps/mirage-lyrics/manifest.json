@@ -1,0 +1,14 @@
+{
+  "name": "Mirage Lyrics",
+  "description": "Apple Music / BitChord style synced lyrics with a blurred cover mesh, spring scrolling and click-to-seek. Pulls from LRCLIB, NetEase, Kugou and Spotify.",
+  "preview": "preview.png",
+  "main": "index.js",
+  "readme": "README.md",
+  "authors": [
+    {
+      "name": "olltaterfx",
+      "url": "https://github.com/x4nzz"
+    }
+  ],
+  "tags": ["lyrics", "mirage", "bitchord"]
+}

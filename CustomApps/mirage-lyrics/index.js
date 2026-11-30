@@ -1,0 +1,1530 @@
+/* ============================================================
+   Mirage Lyrics — BitChord / Apple Music style lyrics app
+   Providers: LRCLIB → NetEase → Kugou → Spotify color-lyrics.
+   Blurred cover mesh, 900ms crossfade, spring-centred active line,
+   progressive word fill, click-to-seek.
+   ============================================================ */
+
+(function MirageLyricsModule() {
+  "use strict";
+
+  var VERSION = "1.0.0";
+  var OFFSET_KEY = "mirage-lyrics:offset";
+  var PROVIDER_KEY = "mirage-lyrics:provider";
+  var MAX_OFFSET = 5000;
+
+  /* ------------------------------------------------------------
+     Small utilities
+     ------------------------------------------------------------ */
+
+  function clamp(value, min, max) {
+    return value < min ? min : value > max ? max : value;
+  }
+
+  function storeGet(key, fallback) {
+    try {
+      var value = Spicetify.LocalStorage.get(key);
+      return value === null || value === undefined ? fallback : value;
+    } catch (err) {
+      return fallback;
+    }
+  }
+
+  function storeSet(key, value) {
+    try {
+      Spicetify.LocalStorage.set(key, String(value));
+    } catch (err) {
+      /* storage unavailable */
+    }
+  }
+
+  function progressMs() {
+    try {
+      return Spicetify.Player.getProgress ? Spicetify.Player.getProgress() : 0;
+    } catch (err) {
+      return 0;
+    }
+  }
+
+  function decodeBase64Utf8(input) {
+    try {
+      var binary = atob(input.replace(/\s+/g, ""));
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new TextDecoder("utf-8").decode(bytes);
+    } catch (err) {
+      try {
+        return decodeURIComponent(escape(atob(input)));
+      } catch (inner) {
+        return "";
+      }
+    }
+  }
+
+  function cleanTitle(title) {
+    return String(title || "")
+      .replace(/\s*[\(\[][^\)\]]*(feat\.?|ft\.?|with |remaster|version|edit|live|mono|stereo|deluxe)[^\)\]]*[\)\]]/gi, "")
+      .replace(/\s+-\s+(remaster(ed)?|live|radio edit|single version|album version).*$/i, "")
+      .trim();
+  }
+
+  function cleanArtist(artist) {
+    return String(artist || "")
+      .split(/,|&|feat\.|ft\./i)[0]
+      .trim();
+  }
+
+  function toImageUrl(raw) {
+    if (!raw) return "";
+    if (raw.indexOf("spotify:image:") === 0) {
+      return "https://i.scdn.co/image/" + raw.slice("spotify:image:".length);
+    }
+    if (raw.indexOf("spotify:") === 0) return "";
+    return raw;
+  }
+
+  /* ------------------------------------------------------------
+     LRC parsing
+     ------------------------------------------------------------ */
+
+  var TIME_TAG = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+
+  function tagToMs(minutes, seconds, fraction) {
+    var ms = Number(minutes) * 60000 + Number(seconds) * 1000;
+    if (fraction) {
+      if (fraction.length === 1) ms += Number(fraction) * 100;
+      else if (fraction.length === 2) ms += Number(fraction) * 10;
+      else ms += Number(fraction);
+    }
+    return ms;
+  }
+
+  function parseLrc(raw, translationRaw) {
+    if (!raw) return [];
+
+    var translations = new Map();
+    if (translationRaw) {
+      for (var line of parseLrc(translationRaw, null)) {
+        if (line.text) translations.set(line.time, line.text);
+      }
+    }
+
+    var out = [];
+    var rows = String(raw).split(/\r?\n/);
+
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var tags = [];
+      TIME_TAG.lastIndex = 0;
+      var match;
+      while ((match = TIME_TAG.exec(row)) !== null) {
+        tags.push(tagToMs(match[1], match[2], match[3]));
+      }
+      if (!tags.length) continue;
+
+      var text = row.replace(TIME_TAG, "").trim();
+      for (var t = 0; t < tags.length; t++) {
+        out.push({
+          time: tags[t],
+          text: text,
+          trans: translations.get(tags[t]) || "",
+        });
+      }
+    }
+
+    out.sort(function (a, b) {
+      return a.time - b.time;
+    });
+
+    var deduped = [];
+    for (var k = 0; k < out.length; k++) {
+      var prev = deduped[deduped.length - 1];
+      if (prev && prev.time === out[k].time && prev.text === out[k].text) continue;
+      deduped.push(out[k]);
+    }
+
+    return deduped.filter(function (line) {
+      return line.text.length > 0;
+    });
+  }
+
+  function plainLines(raw) {
+    return String(raw || "")
+      .split(/\r?\n/)
+      .map(function (text) {
+        return text.trim();
+      })
+      .filter(Boolean)
+      .map(function (text) {
+        return { time: -1, text: text, trans: "" };
+      });
+  }
+
+  function findActiveIndex(lines, ms) {
+    var lo = 0;
+    var hi = lines.length - 1;
+    var answer = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (lines[mid].time <= ms) {
+        answer = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return answer;
+  }
+
+  /* ------------------------------------------------------------
+     Providers
+     ------------------------------------------------------------ */
+
+  async function cosmosGet(url) {
+    return Spicetify.CosmosAsync.get(url);
+  }
+
+  async function fromLrclib(track) {
+    var title = track.title;
+    var artist = track.artist;
+    var params = new URLSearchParams({
+      track_name: title,
+      artist_name: artist,
+    });
+    if (track.album) params.set("album_name", track.album);
+    if (track.durationMs > 0) params.set("duration", String(Math.round(track.durationMs / 1000)));
+
+    try {
+      var direct = await cosmosGet("https://lrclib.net/api/get?" + params.toString());
+      if (direct && direct.syncedLyrics) {
+        return { lines: parseLrc(direct.syncedLyrics), source: "LRCLIB", synced: true };
+      }
+      if (direct && direct.plainLyrics) {
+        return { lines: plainLines(direct.plainLyrics), source: "LRCLIB", synced: false };
+      }
+    } catch (err) {
+      /* 404 is the normal miss */
+    }
+
+    var queries = [
+      cleanTitle(title) + " " + cleanArtist(artist),
+      title + " " + artist,
+    ];
+
+    for (var q = 0; q < queries.length; q++) {
+      try {
+        var list = await cosmosGet("https://lrclib.net/api/search?q=" + encodeURIComponent(queries[q]));
+        if (Array.isArray(list)) {
+          var synced = list.find(function (item) {
+            return item && item.syncedLyrics;
+          });
+          if (synced) return { lines: parseLrc(synced.syncedLyrics), source: "LRCLIB", synced: true };
+          var plain = list.find(function (item) {
+            return item && item.plainLyrics;
+          });
+          if (plain) return { lines: plainLines(plain.plainLyrics), source: "LRCLIB", synced: false };
+        }
+      } catch (err) {
+        /* try the next query */
+      }
+    }
+
+    return null;
+  }
+
+  async function fromNetease(track) {
+    var query = encodeURIComponent(cleanTitle(track.title) + " " + cleanArtist(track.artist));
+    var songs = [];
+
+    try {
+      var cloud = await cosmosGet(
+        "https://music.163.com/api/cloudsearch/pc?s=" + query + "&type=1&limit=5&offset=0"
+      );
+      songs = (cloud && cloud.result && cloud.result.songs) || [];
+    } catch (err) {
+      songs = [];
+    }
+
+    if (!songs.length) {
+      try {
+        var basic = await cosmosGet(
+          "https://music.163.com/api/search/get/web?csrf_token=&s=" + query + "&type=1&offset=0&total=true&limit=5"
+        );
+        songs = (basic && basic.result && basic.result.songs) || [];
+      } catch (err) {
+        songs = [];
+      }
+    }
+
+    if (!songs.length) return null;
+
+    for (var i = 0; i < Math.min(3, songs.length); i++) {
+      try {
+        var lyric = await cosmosGet(
+          "https://music.163.com/api/song/lyric?id=" + songs[i].id + "&lv=1&kv=1&tv=-1"
+        );
+        var lrc = lyric && lyric.lrc && lyric.lrc.lyric;
+        if (!lrc) continue;
+        var translation = lyric && lyric.tlyric && lyric.tlyric.lyric;
+        var lines = parseLrc(lrc, translation || null);
+        if (!lines.length) continue;
+        return { lines: lines, source: "NetEase", synced: lines.some(function (l) { return l.time >= 0; }) };
+      } catch (err) {
+        /* next candidate */
+      }
+    }
+
+    return null;
+  }
+
+  async function fromKugou(track) {
+    var keyword = encodeURIComponent(cleanTitle(track.title) + " " + cleanArtist(track.artist));
+    var seconds = track.durationMs > 0 ? Math.round(track.durationMs / 1000) : 0;
+
+    try {
+      var search = await cosmosGet(
+        "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=" +
+          keyword +
+          "&duration=" +
+          seconds +
+          "&hash="
+      );
+      var candidates = (search && search.candidates) || [];
+      if (!candidates.length) return null;
+
+      var candidate = candidates[0];
+      var download = await cosmosGet(
+        "https://lyrics.kugou.com/download?ver=1&client=pc&id=" +
+          encodeURIComponent(candidate.id) +
+          "&accesskey=" +
+          encodeURIComponent(candidate.accesskey) +
+          "&fmt=lrc&charset=utf8"
+      );
+      if (!download || !download.content) return null;
+
+      var text = decodeBase64Utf8(download.content);
+      var lines = parseLrc(text, null);
+      if (!lines.length) return null;
+      return { lines: lines, source: "Kugou", synced: true };
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function fromSpotify(track) {
+    var id = String(track.uri || "").split(":").pop();
+    if (!id) return null;
+    try {
+      var res = await cosmosGet(
+        "https://spclient.wg.spotify.com/color-lyrics/v2/track/" +
+          id +
+          "?format=json&vocalRemoval=false&market=from_token"
+      );
+      var payload = res && res.lyrics;
+      if (!payload || !Array.isArray(payload.lines) || !payload.lines.length) return null;
+
+      if (payload.syncType === "UNSYNCED") {
+        return {
+          lines: payload.lines.map(function (line) {
+            return { time: -1, text: line.words || "", trans: "" };
+          }),
+          source: "Spotify",
+          synced: false,
+        };
+      }
+
+      var lines = payload.lines
+        .map(function (line) {
+          return { time: Number(line.startTimeMs) || 0, text: line.words || "", trans: "" };
+        })
+        .filter(function (line) {
+          return line.text.length > 0;
+        });
+
+      return { lines: lines, source: "Spotify", synced: true };
+    } catch (err) {
+      return null;
+    }
+  }
+
+  var PROVIDERS = [
+    { id: "lrclib", label: "LRCLIB", run: fromLrclib },
+    { id: "netease", label: "NetEase", run: fromNetease },
+    { id: "kugou", label: "Kugou", run: fromKugou },
+    { id: "spotify", label: "Spotify", run: fromSpotify },
+  ];
+
+  var lyricsCache = new Map();
+
+  async function fetchLyrics(track, preferred, bypassCache) {
+    var order = PROVIDERS.slice();
+    if (preferred && preferred !== "auto") {
+      var chosen = PROVIDERS.filter(function (p) {
+        return p.id === preferred;
+      });
+      order = chosen.concat(
+        PROVIDERS.filter(function (p) {
+          return p.id !== preferred;
+        })
+      );
+    }
+
+    var key = track.uri + "|" + (preferred || "auto");
+    if (!bypassCache && lyricsCache.has(key)) return lyricsCache.get(key);
+
+    var fallback = null;
+
+    for (var i = 0; i < order.length; i++) {
+      var result = null;
+      try {
+        result = await order[i].run(track);
+      } catch (err) {
+        result = null;
+      }
+      if (result && result.lines && result.lines.length) {
+        if (result.synced) {
+          if (lyricsCache.size > 40) lyricsCache.clear();
+          lyricsCache.set(key, result);
+          return result;
+        }
+        if (!fallback) fallback = result;
+      }
+    }
+
+    if (fallback) {
+      if (lyricsCache.size > 40) lyricsCache.clear();
+      lyricsCache.set(key, fallback);
+      return fallback;
+    }
+
+    lyricsCache.set(key, null);
+    return null;
+  }
+
+  /* ------------------------------------------------------------
+     Colours
+     ------------------------------------------------------------ */
+
+  function hexToRgb(hex) {
+    var clean = String(hex || "").replace("#", "");
+    if (clean.length !== 6) return null;
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+
+  function sampleImage(url) {
+    return new Promise(function (resolve) {
+      if (!url) return resolve(null);
+      var img = new Image();
+      img.crossOrigin = "anonymous";
+      img.decoding = "async";
+      img.onload = function () {
+        try {
+          var size = 24;
+          var canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          var ctx = canvas.getContext("2d", { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, size, size);
+          var data = ctx.getImageData(0, 0, size, size).data;
+
+          var buckets = new Array(12).fill(0);
+          var sums = [];
+          for (var i = 0; i < 12; i++) sums.push([0, 0, 0, 0]);
+
+          for (var p = 0; p < data.length; p += 4) {
+            var r = data[p];
+            var g = data[p + 1];
+            var b = data[p + 2];
+            var max = Math.max(r, g, b);
+            var min = Math.min(r, g, b);
+            if (max - min < 18) continue;
+            var hue;
+            if (max === r) hue = ((g - b) / (max - min)) % 6;
+            else if (max === g) hue = (b - r) / (max - min) + 2;
+            else hue = (r - g) / (max - min) + 4;
+            hue = ((hue * 60) + 360) % 360;
+            var bucket = Math.floor(hue / 30) % 12;
+            var weight = (max - min) / 255 + 0.1;
+            buckets[bucket] += weight;
+            sums[bucket][0] += r * weight;
+            sums[bucket][1] += g * weight;
+            sums[bucket][2] += b * weight;
+            sums[bucket][3] += weight;
+          }
+
+          var ranked = buckets
+            .map(function (weight, index) {
+              return { index: index, weight: weight };
+            })
+            .sort(function (a, b) {
+              return b.weight - a.weight;
+            });
+
+          var colors = [];
+          for (var k = 0; k < ranked.length && colors.length < 2; k++) {
+            var sum = sums[ranked[k].index];
+            if (!sum[3]) continue;
+            var rgb = [
+              Math.round(sum[0] / sum[3]),
+              Math.round(sum[1] / sum[3]),
+              Math.round(sum[2] / sum[3]),
+            ];
+            colors.push(
+              "#" +
+                rgb
+                  .map(function (v) {
+                    return clamp(v, 0, 255).toString(16).padStart(2, "0");
+                  })
+                  .join("")
+            );
+          }
+
+          resolve(colors.length ? colors : null);
+        } catch (err) {
+          resolve(null);
+        }
+      };
+      img.onerror = function () {
+        resolve(null);
+      };
+      img.src = url;
+    });
+  }
+
+  var colorCache = new Map();
+
+  async function trackColors(track) {
+    if (!track || !track.uri) return ["#2a2a30", "#17171a"];
+    if (colorCache.has(track.uri)) return colorCache.get(track.uri);
+
+    var colors = null;
+
+    try {
+      if (typeof Spicetify.colorExtractor === "function") {
+        var palette = await Spicetify.colorExtractor(track.uri);
+        if (palette) {
+          var first =
+            palette.VIBRANT ||
+            palette.DARK_VIBRANT ||
+            palette.MUTED ||
+            palette.LIGHT_VIBRANT;
+          var second =
+            palette.LIGHT_VIBRANT ||
+            palette.DESATURATED ||
+            palette.DARK_VIBRANT ||
+            first;
+          var a = first && (first.hex || first);
+          var b = second && (second.hex || second);
+          if (a && hexToRgb(a)) colors = [a, b && hexToRgb(b) ? b : a];
+        }
+      }
+    } catch (err) {
+      colors = null;
+    }
+
+    if (!colors) colors = await sampleImage(track.image);
+    if (!colors) colors = ["#2a2a30", "#17171a"];
+
+    if (colorCache.size > 40) colorCache.clear();
+    colorCache.set(track.uri, colors);
+    return colors;
+  }
+
+  /* ------------------------------------------------------------
+     React app
+     ------------------------------------------------------------ */
+
+  function createApp(React) {
+    var h = React.createElement;
+    var useState = React.useState;
+    var useEffect = React.useEffect;
+    var useRef = React.useRef;
+    var useMemo = React.useMemo;
+    var useCallback = React.useCallback;
+    var memo = React.memo;
+
+    function readTrack() {
+      var data = Spicetify.Player && Spicetify.Player.data;
+      var item = data && data.item;
+      if (!item) return null;
+      var meta = item.metadata || {};
+      var image =
+        toImageUrl(meta.image_url) ||
+        toImageUrl(meta.image_large_url) ||
+        toImageUrl(item.album && item.album.images && item.album.images[0] && item.album.images[0].url);
+      return {
+        uri: item.uri || "",
+        title: meta.title || item.name || "Unknown track",
+        artist:
+          meta.artist_name ||
+          meta.artist ||
+          (item.artists || [])
+            .map(function (artist) {
+              return artist.name;
+            })
+            .join(", ") ||
+          "",
+        album: meta.album_title || (item.album && item.album.name) || "",
+        durationMs:
+          (item.duration && item.duration.milliseconds) ||
+          (Spicetify.Player.getDuration && Spicetify.Player.getDuration()) ||
+          0,
+        image: image,
+      };
+    }
+
+    function useTrack() {
+      var state = useState(readTrack);
+      var track = state[0];
+      var setTrack = state[1];
+
+      useEffect(function () {
+        var update = function () {
+          var next = readTrack();
+          setTrack(function (prev) {
+            if (!next) return prev;
+            if (prev && prev.uri === next.uri && prev.title === next.title) return prev;
+            return next;
+          });
+        };
+
+        update();
+        var interval = setInterval(update, 2000);
+        var unsubscribe = null;
+        try {
+          unsubscribe = Spicetify.Player.addEventListener("songchange", update);
+        } catch (err) {
+          /* poll covers it */
+        }
+
+        return function () {
+          clearInterval(interval);
+          if (typeof unsubscribe === "function") {
+            try {
+              unsubscribe();
+            } catch (err) {
+              /* already detached */
+            }
+          }
+        };
+      }, []);
+
+      return track;
+    }
+
+    function useColors(track) {
+      var state = useState(["#2a2a30", "#17171a"]);
+      var colors = state[0];
+      var setColors = state[1];
+
+      useEffect(
+        function () {
+          var cancelled = false;
+          if (!track) return function () {};
+          trackColors(track).then(function (next) {
+            if (!cancelled && next) setColors(next);
+          });
+          return function () {
+            cancelled = true;
+          };
+        },
+        [track && track.uri]
+      );
+
+      return colors;
+    }
+
+    function Backdrop(props) {
+      var track = props.track;
+      var colors = props.colors;
+      var state = useState([]);
+      var layers = state[0];
+      var setLayers = state[1];
+
+      useEffect(
+        function () {
+          if (!track) return;
+          setLayers(function (prev) {
+            if (prev[0] && prev[0].uri === track.uri) {
+              if (!colors || prev[0].colors === colors) return prev;
+              var copy = prev.slice();
+              copy[0] = Object.assign({}, copy[0], { colors: colors });
+              return copy;
+            }
+            return [{ uri: track.uri, image: track.image, colors: colors }]
+              .concat(prev.filter(function (layer) {
+                return layer.uri !== track.uri;
+              }))
+              .slice(0, 2);
+          });
+        },
+        [track && track.uri, track && track.image, colors]
+      );
+
+      var children = [];
+
+      layers.forEach(function (layer, index) {
+        var palette = layer.colors || ["#2a2a30", "#17171a"];
+        children.push(
+          h("div", {
+            key: "img-" + layer.uri,
+            className: "mly-backdrop-layer" + (index === 0 ? " mly-current" : ""),
+            style: { backgroundImage: 'url("' + layer.image + '")' },
+          }),
+          h("div", {
+            key: "mesh-" + layer.uri,
+            className: "mly-mesh" + (index === 0 ? " mly-current" : ""),
+            style: {
+              backgroundImage:
+                "radial-gradient(58% 58% at 22% 18%, " +
+                palette[0] +
+                "66, transparent 72%), radial-gradient(62% 62% at 78% 82%, " +
+                (palette[1] || palette[0]) +
+                "4d, transparent 74%)",
+            },
+          })
+        );
+      });
+
+      return h(
+        "div",
+        { className: "mly-backdrop", "aria-hidden": "true" },
+        children,
+        h("div", { className: "mly-scrim" })
+      );
+    }
+
+    function WordFill(props) {
+      var line = props.line;
+      var nextTime = props.nextTime;
+      var offset = props.offset;
+      var state = useState(progressMs());
+      var now = state[0];
+      var setNow = state[1];
+
+      useEffect(function () {
+        var id = setInterval(function () {
+          setNow(progressMs());
+        }, 50);
+        return function () {
+          clearInterval(id);
+        };
+      }, [line.time]);
+
+      var span = Math.max(700, (nextTime > 0 ? nextTime : line.time + 4200) - line.time);
+      var fraction = clamp((now + offset - line.time) / span, 0, 1);
+
+      var words = line.text.split(/\s+/).filter(Boolean);
+      var total = words.reduce(function (sum, word) {
+        return sum + word.length;
+      }, 0) || 1;
+
+      var cursor = 0;
+      var nodes = words.map(function (word, index) {
+        var from = cursor / total;
+        cursor += word.length;
+        var to = cursor / total;
+        var local = clamp((fraction - from) / Math.max(0.0001, to - from), 0, 1);
+        var pct = (local * 100).toFixed(2) + "%";
+        return h(
+          "span",
+          {
+            key: index,
+            className: "mly-word",
+            style: {
+              backgroundImage:
+                "linear-gradient(90deg, #ffffff 0%, #ffffff " +
+                pct +
+                ", rgba(255,255,255,0.38) " +
+                pct +
+                ", rgba(255,255,255,0.38) 100%)",
+            },
+          },
+          word,
+          index < words.length - 1 ? " " : ""
+        );
+      });
+
+      return h("span", { className: "mly-line-text" }, nodes);
+    }
+
+    var LyricLine = memo(
+      function LyricLine(props) {
+        var line = props.line;
+        var index = props.index;
+        var active = props.active;
+        var distance = props.distance;
+        var synced = props.synced;
+        var offset = props.offset;
+        var nextTime = props.nextTime;
+        var onSeek = props.onSeek;
+
+        var style = {
+          opacity: active
+            ? 1
+            : synced
+            ? Math.max(0.12, 0.58 - Math.abs(distance) * 0.075)
+            : 0.82,
+          filter: active ? "none" : "blur(" + Math.min(2.2, Math.abs(distance) * 0.38) + "px)",
+          transform: "scale(" + (active ? 1 : Math.max(0.94, 1 - Math.abs(distance) * 0.006)) + ")",
+        };
+
+        var body = active && synced
+          ? h(WordFill, { line: line, nextTime: nextTime, offset: offset })
+          : h("span", { className: "mly-line-text" }, line.text);
+
+        var content = [body];
+
+        if (line.trans) {
+          content.push(h("span", { key: "trans", className: "mly-trans", text: line.trans }));
+        }
+
+        return h(
+          "div",
+          {
+            className:
+              "mly-line" + (active ? " mly-active" : "") + (synced ? " mly-synced" : ""),
+            style: style,
+            "data-index": index,
+            onClick: function () {
+              onSeek(line, index);
+            },
+            role: synced ? "button" : undefined,
+            tabIndex: synced ? 0 : undefined,
+            onKeyDown: function (event) {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onSeek(line, index);
+              }
+            },
+          },
+          content
+        );
+      },
+      function (a, b) {
+        return (
+          a.line === b.line &&
+          a.active === b.active &&
+          a.distance === b.distance &&
+          a.synced === b.synced &&
+          a.offset === b.offset &&
+          a.nextTime === b.nextTime
+        );
+      }
+    );
+
+    function Skeleton() {
+      return h(
+        "div",
+        { className: "mly-skeleton" },
+        [0, 1, 2, 3, 4, 5].map(function (i) {
+          return h("div", {
+            key: i,
+            className: "mly-skeleton-line",
+            style: { width: [72, 54, 64, 46, 68, 40][i] + "%" },
+          });
+        })
+      );
+    }
+
+    function Header(props) {
+      var track = props.track;
+      var lyrics = props.lyrics;
+      var provider = props.provider;
+      var onProvider = props.onProvider;
+      var onRefresh = props.onRefresh;
+
+      var badge = lyrics
+        ? lyrics.source + (lyrics.synced ? "" : " · unsynced")
+        : "";
+
+      return h(
+        "header",
+        { className: "mly-header" },
+        track && track.image
+          ? h("img", { className: "mly-cover", src: track.image, alt: "" })
+          : h("div", { className: "mly-cover mly-cover-empty" }),
+        h(
+          "div",
+          { className: "mly-head-text" },
+          h("div", { className: "mly-title", text: track ? track.title : "Mirage Lyrics" }),
+          h("div", { className: "mly-artist", text: track ? track.artist : "Nothing playing" })
+        ),
+        h(
+          "div",
+          { className: "mly-head-actions" },
+          badge ? h("span", { className: "mly-badge", text: badge }) : null,
+          h(
+            "select",
+            {
+              className: "mly-select",
+              value: provider,
+              onChange: function (event) {
+                onProvider(event.target.value);
+              },
+              title: "Lyrics provider",
+            },
+            [
+              { id: "auto", label: "Auto" },
+              { id: "lrclib", label: "LRCLIB" },
+              { id: "netease", label: "NetEase" },
+              { id: "kugou", label: "Kugou" },
+              { id: "spotify", label: "Spotify" },
+            ].map(function (option) {
+              return h("option", { key: option.id, value: option.id, text: option.label });
+            })
+          ),
+          h("button", {
+            className: "mly-btn",
+            type: "button",
+            title: "Refetch lyrics",
+            text: "↻",
+            onClick: onRefresh,
+          })
+        )
+      );
+    }
+
+    function Footer(props) {
+      var offset = props.offset;
+      var synced = props.synced;
+      var onOffset = props.onOffset;
+
+      return h(
+        "footer",
+        { className: "mly-footer" },
+        h("span", {
+          className: "mly-hint",
+          text: synced ? "Click a line to seek · [ ] nudge sync" : "Unsynced lyrics",
+        }),
+        h(
+          "div",
+          { className: "mly-offset" },
+          h("button", {
+            className: "mly-btn",
+            type: "button",
+            text: "−",
+            title: "Earlier by 100ms",
+            onClick: function () {
+              onOffset(-100);
+            },
+          }),
+          h("span", {
+            className: "mly-offset-value",
+            text: (offset > 0 ? "+" : "") + (offset / 1000).toFixed(1) + "s",
+          }),
+          h("button", {
+            className: "mly-btn",
+            type: "button",
+            text: "+",
+            title: "Later by 100ms",
+            onClick: function () {
+              onOffset(100);
+            },
+          })
+        ),
+        h("span", { className: "mly-wordmark", text: "MIRAGE" })
+      );
+    }
+
+    function App() {
+      var track = useTrack();
+      var colors = useColors(track);
+
+      var providerState = useState(function () {
+        var stored = storeGet(PROVIDER_KEY, "auto");
+        var known = ["auto", "lrclib", "netease", "kugou", "spotify"];
+        return known.indexOf(stored) === -1 ? "auto" : stored;
+      });
+      var provider = providerState[0];
+      var setProvider = providerState[1];
+
+      var offsetState = useState(function () {
+        var raw = Number(storeGet(OFFSET_KEY, "0"));
+        return isFinite(raw) ? clamp(raw, -MAX_OFFSET, MAX_OFFSET) : 0;
+      });
+      var offset = offsetState[0];
+      var setOffset = offsetState[1];
+
+      var lyricsState = useState(null);
+      var lyrics = lyricsState[0];
+      var setLyrics = lyricsState[1];
+
+      var statusState = useState("idle");
+      var status = statusState[0];
+      var setStatus = statusState[1];
+
+      var errorState = useState("");
+      var error = errorState[0];
+      var setError = errorState[1];
+
+      var refreshState = useState(0);
+      var refreshTick = refreshState[0];
+      var setRefreshTick = refreshState[1];
+
+      var activeState = useState(-1);
+      var activeIndex = activeState[0];
+      var setActiveIndex = activeState[1];
+
+      var scrollRef = useRef(null);
+      var shiftState = useState(0);
+      var shift = shiftState[0];
+      var setShift = shiftState[1];
+
+      useEffect(
+        function () {
+          storeSet(PROVIDER_KEY, provider);
+        },
+        [provider]
+      );
+
+      useEffect(
+        function () {
+          storeSet(OFFSET_KEY, String(offset));
+        },
+        [offset]
+      );
+
+      useEffect(
+        function () {
+          if (!track || !track.uri) {
+            setLyrics(null);
+            setStatus("idle");
+            return;
+          }
+
+          var cancelled = false;
+          setStatus("loading");
+          setError("");
+          setLyrics(null);
+
+          fetchLyrics(track, provider, refreshTick > 0)
+            .then(function (result) {
+              if (cancelled) return;
+              if (result && result.lines.length) {
+                setLyrics(result);
+                setStatus("ready");
+              } else {
+                setStatus("empty");
+              }
+            })
+            .catch(function (err) {
+              if (cancelled) return;
+              setError(String((err && err.message) || err));
+              setStatus("error");
+            });
+
+          return function () {
+            cancelled = true;
+          };
+        },
+        [track && track.uri, provider, refreshTick]
+      );
+
+      useEffect(
+        function () {
+          if (!lyrics || !lyrics.synced) {
+            setActiveIndex(-1);
+            return;
+          }
+
+          var tick = function () {
+            var ms = progressMs() + offset;
+            var next = findActiveIndex(lyrics.lines, ms);
+            setActiveIndex(function (prev) {
+              return prev === next ? prev : next;
+            });
+          };
+
+          tick();
+          var id = setInterval(tick, 120);
+          return function () {
+            clearInterval(id);
+          };
+        },
+        [lyrics, offset]
+      );
+
+      useEffect(
+        function () {
+          var box = scrollRef.current;
+          if (!box) return;
+          if (!lyrics || activeIndex < 0) {
+            setShift(0);
+            return;
+          }
+          var node = box.querySelector('[data-index="' + activeIndex + '"]');
+          if (!node) return;
+          var target = node.offsetTop - box.clientHeight / 2 + node.offsetHeight / 2;
+          setShift(-target);
+        },
+        [activeIndex, lyrics]
+      );
+
+      var onSeek = useCallback(function (line) {
+        if (!line || line.time < 0) return;
+        var target = Math.max(0, line.time - offset);
+        try {
+          Spicetify.Player.seek(target);
+        } catch (err) {
+          /* seek unavailable */
+        }
+      }, [offset]);
+
+      var changeOffset = useCallback(function (delta) {
+        setOffset(function (prev) {
+          return clamp(prev + delta, -MAX_OFFSET, MAX_OFFSET);
+        });
+      }, []);
+
+      useEffect(function () {
+        var onKey = function (event) {
+          var tag = event.target && event.target.tagName;
+          if (tag && /^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
+          if (event.key === "[") {
+            event.preventDefault();
+            changeOffset(-100);
+          } else if (event.key === "]") {
+            event.preventDefault();
+            changeOffset(100);
+          }
+        };
+        document.addEventListener("keydown", onKey);
+        return function () {
+          document.removeEventListener("keydown", onKey);
+        };
+      }, [changeOffset]);
+
+      var lines = lyrics ? lyrics.lines : [];
+
+      var listChildren = lines.map(function (line, index) {
+        var next = lines[index + 1];
+        return h(LyricLine, {
+          key: index + "-" + line.time,
+          line: line,
+          index: index,
+          active: index === activeIndex,
+          distance: activeIndex < 0 ? 0 : index - activeIndex,
+          synced: !!(lyrics && lyrics.synced),
+          offset: offset,
+          nextTime: next ? next.time : line.time + 4200,
+          onSeek: onSeek,
+        });
+      });
+
+      var body;
+
+      if (!track) {
+        body = h("div", { className: "mly-empty" }, "Nothing playing.");
+      } else if (status === "loading" || status === "idle") {
+        body = h(Skeleton);
+      } else if (status === "empty") {
+        body = h(
+          "div",
+          { className: "mly-empty" },
+          h("div", { className: "mly-empty-title", text: "No lyrics for this one." }),
+          h("div", {
+            className: "mly-empty-sub",
+            text: "Try another provider from the menu above.",
+          })
+        );
+      } else if (status === "error") {
+        body = h(
+          "div",
+          { className: "mly-empty" },
+          h("div", { className: "mly-empty-title", text: "Lyrics provider failed." }),
+          h("div", { className: "mly-empty-sub", text: error })
+        );
+      } else {
+        body = h(
+          "div",
+          { className: "mly-scroll", ref: scrollRef },
+          h(
+            "div",
+            {
+              className: "mly-lines",
+              style: { transform: "translate3d(0," + shift + "px,0)" },
+            },
+            listChildren
+          )
+        );
+      }
+
+      return h(
+        "div",
+        { className: "mly-app" },
+        h(Backdrop, { track: track, colors: colors }),
+        h(
+          "div",
+          { className: "mly-content" },
+          h(Header, {
+            track: track,
+            lyrics: lyrics,
+            provider: provider,
+            onProvider: setProvider,
+            onRefresh: function () {
+              setRefreshTick(function (value) {
+                return value + 1;
+              });
+            },
+          }),
+          h("div", { className: "mly-body" }, body),
+          h(Footer, {
+            offset: offset,
+            synced: !!(lyrics && lyrics.synced),
+            onOffset: changeOffset,
+          })
+        )
+      );
+    }
+
+    return App;
+  }
+
+  /* ------------------------------------------------------------
+     CSS
+     ------------------------------------------------------------ */
+
+  var CSS = `
+  .mly-host {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    overflow: hidden;
+    border-radius: inherit;
+    contain: layout paint;
+  }
+  .Root__main-view:has(> .mly-host) { position: relative; }
+  .mly-app {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #0c0c0e;
+    color: #fff;
+    font-family: "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mly-backdrop { position: absolute; inset: 0; overflow: hidden; }
+  .mly-backdrop-layer {
+    position: absolute;
+    inset: -12%;
+    background-size: cover;
+    background-position: center;
+    filter: blur(64px) saturate(150%) brightness(0.48);
+    transform: scale(1.18);
+    opacity: 0;
+    transition: opacity 900ms ease;
+    will-change: opacity;
+  }
+  .mly-backdrop-layer.mly-current {
+    opacity: 1;
+    animation: mly-fade-in 900ms ease both;
+  }
+  .mly-mesh {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    mix-blend-mode: screen;
+    transition: opacity 900ms ease;
+    will-change: opacity;
+  }
+  .mly-mesh.mly-current {
+    opacity: 0.55;
+    animation: mly-fade-in 900ms ease both;
+  }
+  .mly-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(9,9,11,0.42) 0%, rgba(9,9,11,0.62) 42%, rgba(9,9,11,0.86) 100%);
+  }
+  @keyframes mly-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+  .mly-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .mly-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 22px 34px 14px;
+    min-width: 0;
+  }
+  .mly-cover {
+    width: 54px;
+    height: 54px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    background: rgba(255,255,255,0.06);
+  }
+  .mly-cover-empty { border: 1px solid rgba(255,255,255,0.08); }
+  .mly-head-text { min-width: 0; flex: 1; }
+  .mly-title {
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mly-artist {
+    font-size: 12px;
+    color: rgba(255,255,255,0.58);
+    margin-top: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mly-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .mly-badge {
+    font-size: 9.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.62);
+    border: 1px solid rgba(255,255,255,0.12);
+    padding: 4px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .mly-select {
+    appearance: none;
+    background: rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.86);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 11px;
+    padding: 6px 9px;
+    outline: none;
+    cursor: pointer;
+  }
+  .mly-select option { background: #1a1a1e; color: #fff; }
+  .mly-btn {
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.04);
+    color: rgba(255,255,255,0.78);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease, transform 150ms cubic-bezier(0.2,0.9,0.25,1.02);
+  }
+  .mly-btn:hover { background: rgba(255,255,255,0.10); color: #fff; }
+  .mly-btn:active { transform: scale(0.92); }
+
+  .mly-body { position: relative; flex: 1; min-height: 0; }
+
+  .mly-scroll { position: absolute; inset: 0; overflow: hidden; }
+  .mly-lines {
+    position: relative;
+    padding: 40vh 34px 46vh;
+    transition: transform 760ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  .mly-line {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 9px 6px;
+    font-size: clamp(20px, 2.4vw, 30px);
+    font-weight: 620;
+    line-height: 1.34;
+    letter-spacing: -0.02em;
+    color: #fff;
+    transform-origin: left center;
+    transition: opacity 420ms ease, filter 420ms ease, transform 520ms cubic-bezier(0.22,1,0.36,1);
+    cursor: default;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+  .mly-line.mly-synced { cursor: pointer; }
+  .mly-line.mly-synced:hover { opacity: 0.92; }
+  .mly-line.mly-active {
+    font-weight: 680;
+    text-shadow: 0 2px 24px rgba(0,0,0,0.35);
+  }
+  .mly-line-text { display: inline; }
+  .mly-word {
+    display: inline;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    background-repeat: no-repeat;
+  }
+  .mly-trans {
+    display: block;
+    font-size: 0.58em;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: rgba(255,255,255,0.42);
+    margin-top: 4px;
+    -webkit-text-fill-color: currentColor;
+  }
+
+  .mly-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-align: center;
+    color: rgba(255,255,255,0.66);
+    font-size: 14px;
+    padding: 0 40px;
+  }
+  .mly-empty-title { font-size: 20px; font-weight: 640; color: #fff; letter-spacing: -0.01em; }
+  .mly-empty-sub { font-size: 12.5px; color: rgba(255,255,255,0.48); max-width: 420px; line-height: 1.5; }
+
+  .mly-skeleton {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 18px;
+    padding: 0 10%;
+  }
+  .mly-skeleton-line {
+    height: 22px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.05), rgba(255,255,255,0.12), rgba(255,255,255,0.05));
+    background-size: 200% 100%;
+    animation: mly-shimmer 1.6s ease-in-out infinite;
+  }
+  @keyframes mly-shimmer {
+    0% { background-position: 140% 0; }
+    100% { background-position: -40% 0; }
+  }
+
+  .mly-footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 34px 16px;
+    font-size: 10.5px;
+    color: rgba(255,255,255,0.42);
+    border-top: 1px solid rgba(255,255,255,0.06);
+  }
+  .mly-hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mly-offset { display: flex; align-items: center; gap: 6px; }
+  .mly-offset-value {
+    min-width: 44px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255,255,255,0.62);
+  }
+  .mly-wordmark {
+    letter-spacing: 0.22em;
+    font-size: 9px;
+    color: rgba(255,255,255,0.28);
+  }
+  `;
+
+  /* ------------------------------------------------------------
+     Mount
+     ------------------------------------------------------------ */
+
+  function injectStyles() {
+    if (document.getElementById("mirage-lyrics-styles")) return;
+    var style = document.createElement("style");
+    style.id = "mirage-lyrics-styles";
+    style.textContent = CSS;
+    document.head.appendChild(style);
+  }
+
+  function render() {
+    var React = window.Spicetify && Spicetify.React;
+    var ReactDOM = window.Spicetify && Spicetify.ReactDOM;
+
+    if (!React || !ReactDOM) {
+      var retry = setTimeout(render, 400);
+      return function () {
+        clearTimeout(retry);
+      };
+    }
+
+    if (typeof window.__mirageLyricsCleanup === "function") {
+      try {
+        window.__mirageLyricsCleanup();
+      } catch (err) {
+        /* previous instance already gone */
+      }
+    }
+
+    injectStyles();
+
+    var host = document.querySelector(".Root__main-view");
+    if (!host) host = document.querySelector(".main-view-container__scroll-node");
+    if (!host) host = document.body;
+
+    var container = document.createElement("div");
+    container.className = "mly-host";
+    container.id = "mirage-lyrics-root";
+    host.appendChild(container);
+
+    var App = createApp(React);
+    var element = React.createElement(App);
+    var root = null;
+
+    if (typeof ReactDOM.createRoot === "function") {
+      root = ReactDOM.createRoot(container);
+      root.render(element);
+    } else {
+      ReactDOM.render(element, container);
+    }
+
+    var cleanup = function () {
+      try {
+        if (root) root.unmount();
+        else ReactDOM.unmountComponentAtNode(container);
+      } catch (err) {
+        /* unmount race */
+      }
+      if (container.parentNode) container.parentNode.removeChild(container);
+      window.__mirageLyricsCleanup = null;
+    };
+
+    window.__mirageLyricsCleanup = cleanup;
+    return cleanup;
+  }
+
+  window.MirageLyrics = {
+    version: VERSION,
+    render: render,
+    _internal: {
+      parseLrc: parseLrc,
+      findActiveIndex: findActiveIndex,
+      cleanTitle: cleanTitle,
+      decodeBase64Utf8: decodeBase64Utf8,
+    },
+  };
+  window.render = render;
+})();
