@@ -2346,6 +2346,179 @@ body.mb-has-bg .Root__top-container {
   color: var(--mb-text);
 }
 
+/* ---------- Search results ---------- */
+
+.mb-view .mb-sr-note {
+  padding: 8px 0;
+  font: var(--mb-body);
+  color: var(--mb-subtext);
+}
+
+/* The search pill floats over the canvas, so the results begin below it. */
+.mb-view-body.mb-sr {
+  padding-top: 74px;
+}
+
+.mb-sr-sec + .mb-sr-sec {
+  margin-top: 64px;
+}
+
+.mb-sr-head {
+  margin: 0 0 12px;
+  font: 700 17px/22px var(--mb-font);
+  letter-spacing: -0.005em;
+  color: var(--mb-text);
+}
+
+/* Top results run three across at the reference width; each card is a wide
+   row of art plus two lines of type. */
+.mb-sr-top {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 1180px) {
+  .mb-sr-top {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.mb-sr-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  min-height: 118px;
+  padding: 12px;
+  border: 0;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--mb-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.mb-sr-card:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.mb-sr-card-art {
+  display: block;
+  width: 90px;
+  height: 90px;
+  border-radius: var(--mb-r-art-sm);
+  overflow: hidden;
+  background-color: #323232;
+}
+
+.mb-sr-card-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mb-sr-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-right: 36px;
+}
+
+.mb-sr-card-title {
+  font: 400 15px/20px var(--mb-font);
+  color: var(--mb-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mb-sr-card-sub {
+  font: var(--mb-callout);
+  color: var(--mb-subtext);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-sr-card-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--mb-accent);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.mb-sr-card-play svg {
+  width: 18px;
+  height: 18px;
+}
+
+.mb-sr-card:hover .mb-sr-card-play,
+.mb-sr-card:focus-visible .mb-sr-card-play {
+  opacity: 1;
+}
+
+/* BitChord's artist shelf runs a fixed 139px circle per slot and leaves
+   the rest of the row empty rather than stretching the tiles. */
+.mb-sr-artists {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 139px);
+  gap: 20px;
+}
+
+.mb-sr-artist {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mb-text);
+  cursor: pointer;
+}
+
+.mb-sr-artist-art {
+  width: 139px;
+  height: 139px;
+  border-radius: 50%;
+  overflow: hidden;
+  background-color: #323232;
+  transition: transform 0.14s ease;
+}
+
+.mb-sr-artist:hover .mb-sr-artist-art {
+  transform: scale(1.02);
+}
+
+.mb-sr-artist-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mb-sr-artist-name {
+  max-width: 100%;
+  font: var(--mb-body);
+  color: var(--mb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* BitChord's library grid is six across at 1920 and thins out with the
    viewport; fixed counts keep the cover size in step with the shelves
    instead of packing more, smaller tiles as the window grows. */
@@ -3066,6 +3239,129 @@ body.mb-artist .Root__main-view .main-playButton-PlayButton button span[class*="
 .Root__main-view svg circle[stroke="#1ED760"],
 .Root__main-view circle[style*="1ed760"] {
   stroke: rgba(255, 255, 255, 0.25) !important;
+}
+
+/* ---------- Search results ---------- */
+
+/* The results list is built from Encore's legacy list row. BitChord runs
+   the same 55px row, 40px artwork and hairline separators as its tables. */
+.Root__main-view [class*="legacy-list-row"] {
+  min-height: 0 !important;
+  height: 56px !important;
+  border-radius: 0 !important;
+  border-bottom: 1px solid var(--mb-hairline);
+  background-color: transparent !important;
+  transition: background-color 0.1s ease-in;
+}
+
+.Root__main-view [class*="legacy-list-row"]:hover {
+  background-color: var(--mb-hover) !important;
+}
+
+/* The cover wrapper is hard-coded 64px inside a 40px track; both layers
+   have to shrink or the art spills over the title. */
+.Root__main-view [class*="legacy-list-row__header-side"] {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+}
+
+.Root__main-view [class*="legacy-list-row__header-side"] > *,
+.Root__main-view [class*="legacy-list-row__header-side"] [class*="legacy-list-row__header-side-flex"] > * {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+}
+
+/* Encore pins the cover with an inline `width/height`, which no inherited
+   rule can reach. The search row is 40px art, same as every other table. */
+.Root__main-view [class*="legacy-list-row"] [class*="entityImage-imageContainer"],
+.Root__main-view [class*="legacy-list-row"] [class*="entityImage-imageContainer"] > * {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+}
+
+.Root__main-view [class*="legacy-list-row"] img {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: var(--mb-r-art-sm) !important;
+  object-fit: cover !important;
+}
+
+/* Encore stacks title over subtitle as full-height blocks, so both sit on
+   their own 56px row. Collapse the column to a centred two-line stack. */
+.Root__main-view [class*="legacy-list-row__column"] {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  height: 56px !important;
+  min-width: 0 !important;
+  font: var(--mb-body) !important;
+  color: var(--mb-text) !important;
+}
+
+.Root__main-view [class*="legacy-list-row__column"] > * {
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* Encore gives the row's text blocks `height: 100%`, which blows one line
+   of type up to the full 56px row and pushes the subtitle out of frame. */
+.Root__main-view [class*="legacy-list-row__column"] p,
+.Root__main-view [class*="legacy-list-row__column"] a,
+.Root__main-view [class*="legacy-list-row__column"] span {
+  height: auto !important;
+  margin: 0 !important;
+}
+
+.Root__main-view [class*="legacy-list-row__column"] p {
+  font: var(--mb-body) !important;
+  color: var(--mb-text) !important;
+  line-height: 16px !important;
+}
+
+.Root__main-view [class*="legacy-list-row__column"] [class*="text-body-small"],
+.Root__main-view [class*="legacy-list-row__subtitle"] {
+  font: var(--mb-callout) !important;
+  color: var(--mb-subtext) !important;
+}
+
+/* Search rows have a single text column; let it take the slack instead of
+   being pinned to Encore's 148px table width. */
+.Root__main-view [class*="legacy-list-row__header"] {
+  align-items: center !important;
+  padding-left: 0 !important;
+}
+
+.Root__main-view [class*="legacy-list-row__header"] > [class*="legacy-list-row__column"]:first-of-type {
+  flex: 1 1 auto !important;
+  max-width: none !important;
+}
+
+/* Row actions stay quiet until the row is hovered. */
+.Root__main-view [class*="legacy-list-row"] [aria-label^="Add"],
+.Root__main-view [class*="legacy-list-row"] [aria-label^="Save"] {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.Root__main-view [class*="legacy-list-row"]:hover [aria-label^="Add"],
+.Root__main-view [class*="legacy-list-row"]:hover [aria-label^="Save"] {
+  opacity: 1;
+}
+
+/* Spotify's search top-result card carries a filled surface and a wide
+   white play pill; BitChord keeps the canvas flat. */
+.Root__main-view [class*="search-modal"] [class*="card"],
+.Root__main-view [data-testid="search-result-card"] {
+  background-color: transparent !important;
 }
 
 /* ---------- Encore accent wrappers ---------- */

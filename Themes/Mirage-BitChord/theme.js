@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    Mirage-BitChord - theme runtime
    Builds the BitChord shell on top of Spotify:
      - 232px rail with brand, primary nav and grouped library
@@ -14,7 +14,7 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var VERSION = "2.10.1";
+  var VERSION = "2.11.0";
   var ACCENT = "#fa243c";
 
   /* ============================================================
@@ -512,7 +512,7 @@
     ]);
 
     /* BitChord lists the user's own playlists directly under the Spotify
-       group — no separate heading, no divider. The wrapper is a plain
+       group â€” no separate heading, no divider. The wrapper is a plain
        item container appended to that group. */
     var dynamicWrap = el("div", { class: "mb-rail-group mb-rail-dynamic" }, [
       el("div", { class: "mb-rail-group-items" }),
@@ -1177,6 +1177,291 @@
     return wrap;
   }
 
+  /* ---------- Search ---------- */
+
+  /* This build renders search results as one flat row list with no
+     grouping. The theme asks the same persisted GraphQL documents for the
+     four buckets and lays them out the way BitChord does. */
+  function searchTerm() {
+    var path = currentPath();
+    var prefix = "/search/";
+    if (path.indexOf(prefix) !== 0) return "";
+    try {
+      return decodeURIComponent(path.slice(prefix.length)).replace(/\+/g, " ").trim();
+    } catch (err) {
+      return "";
+    }
+  }
+
+  /* Search can be the first request the app makes after a cold start, and
+     the session token has not always landed by then. Two short retries cost
+     nothing and keep an empty page from flashing. */
+  function searchBucket(name, term, limit, attempt) {
+    var defs = Spicetify.GraphQL && Spicetify.GraphQL.Definitions;
+    if (!defs || !defs[name]) return Promise.resolve(null);
+    var tries = attempt || 0;
+    return Spicetify.GraphQL.Request(defs[name], { searchTerm: term, limit: limit, offset: 0 })
+      .then(function (res) {
+        return (res && res.data && res.data.searchV2) || null;
+      })
+      .catch(function () {
+        if (tries >= 2) return null;
+        return new Promise(function (resolve) {
+          setTimeout(function () {
+            resolve(searchBucket(name, term, limit, tries + 1));
+          }, 600 * (tries + 1));
+        });
+      });
+  }
+
+  /* Cover sources arrive pre-sorted by size; take the first one big enough
+     to fill a card, otherwise the largest that came back. */
+  function artUrl(sources) {
+    if (!sources || !sources.length) return "";
+    var fallback = "";
+    for (var i = 0; i < sources.length; i += 1) {
+      var source = sources[i];
+      if (!source || !source.url) continue;
+      if (!fallback) fallback = source.url;
+      if (source.width && source.width >= 300) return source.url;
+    }
+    return fallback;
+  }
+
+  /* Tracks arrive wrapped in `{ item: { data } }`; artists, albums and
+     playlists arrive as `{ data }` directly. Accept either shape. */
+  function searchItem(wrap) {
+    if (!wrap) return null;
+    if (wrap.item && wrap.item.data) return wrap.item.data;
+    if (wrap.item && wrap.item.uri) return wrap.item;
+    return wrap.data || null;
+  }
+
+  function mapSearchTracks(bucket) {
+    var items = (bucket && bucket.tracksV2 && bucket.tracksV2.items) || [];
+    var tracks = [];
+    items.forEach(function (wrap) {
+      var data = searchItem(wrap);
+      if (!data || !data.uri) return;
+      var names = ((data.artists && data.artists.items) || [])
+        .map(function (artist) {
+          return artist && artist.profile && artist.profile.name;
+        })
+        .filter(Boolean);
+      tracks.push({
+        uri: data.uri,
+        name: data.name || "",
+        artist: names.join(", "),
+        album: (data.albumOfTrack && data.albumOfTrack.name) || "",
+        image: artUrl(data.albumOfTrack && data.albumOfTrack.coverArt && data.albumOfTrack.coverArt.sources),
+        duration: (data.duration && data.duration.totalMilliseconds) || 0,
+      });
+    });
+    return tracks;
+  }
+
+  function mapSearchArtists(bucket) {
+    var items = (bucket && bucket.artists && bucket.artists.items) || [];
+    var artists = [];
+    items.forEach(function (wrap) {
+      var data = searchItem(wrap);
+      if (!data || !data.uri) return;
+      artists.push({
+        name: (data.profile && data.profile.name) || "",
+        path: uriToPath(data.uri),
+        image: artUrl(data.visuals && data.visuals.avatarImage && data.visuals.avatarImage.sources),
+        round: true,
+        subtitle: "Artist",
+      });
+    });
+    return artists;
+  }
+
+  function mapSearchAlbums(bucket) {
+    var items = (bucket && bucket.albumsV2 && bucket.albumsV2.items) || [];
+    var albums = [];
+    items.forEach(function (wrap) {
+      var data = searchItem(wrap);
+      if (!data || !data.uri) return;
+      var first = (data.artists && data.artists.items && data.artists.items[0]) || null;
+      albums.push({
+        name: data.name || "",
+        path: uriToPath(data.uri),
+        image: artUrl(data.coverArt && data.coverArt.sources),
+        subtitle: (first && first.profile && first.profile.name) || "",
+      });
+    });
+    return albums;
+  }
+
+  function mapSearchPlaylists(bucket) {
+    var items = (bucket && bucket.playlists && bucket.playlists.items) || [];
+    var playlists = [];
+    items.forEach(function (wrap) {
+      var data = searchItem(wrap);
+      if (!data || !data.uri) return;
+      playlists.push({
+        name: data.name || "",
+        path: uriToPath(data.uri),
+        image: artUrl(data.images && data.images.items && data.images.items[0] && data.images.items[0].sources),
+        subtitle: (data.ownerV2 && data.ownerV2.data && data.ownerV2.data.name) || "",
+      });
+    });
+    return playlists;
+  }
+
+  /* BitChord's top result is a wide card: 90px art on the left, two lines
+     of type beside it, and a play disc that only shows on hover. */
+  function searchCard(entry) {
+    return el(
+      "button",
+      {
+        class: "mb-sr-card",
+        type: "button",
+        onclick: function () {
+          if (entry.path) go(entry.path);
+        },
+      },
+      [
+        el("span", { class: "mb-sr-card-art" }, [
+          entry.image
+            ? el("img", { src: entry.image, alt: "", loading: "lazy" })
+            : el("span", { class: "mb-card-initial", text: (entry.name || "?").slice(0, 1) }),
+        ]),
+        el("span", { class: "mb-sr-card-text" }, [
+          el("span", { class: "mb-sr-card-title", text: entry.name }),
+          el("span", { class: "mb-sr-card-sub", text: entry.subtitle }),
+        ]),
+        el("span", { class: "mb-sr-card-play", html: ICONS.play }),
+      ]
+    );
+  }
+
+  function artistTile(artist) {
+    return el(
+      "button",
+      {
+        class: "mb-sr-artist",
+        type: "button",
+        onclick: function () {
+          if (artist.path) go(artist.path);
+        },
+      },
+      [
+        el("span", { class: "mb-sr-artist-art" }, [
+          artist.image ? el("img", { src: artist.image, alt: "", loading: "lazy" }) : null,
+        ]),
+        el("span", { class: "mb-sr-artist-name", text: artist.name }),
+      ]
+    );
+  }
+
+  function searchSection(title, body) {
+    return el("section", { class: "mb-sr-sec" }, [
+      el("h2", { class: "mb-sr-head", text: title }),
+      body,
+    ]);
+  }
+
+  function renderSearch(mount, term, attempt, carried) {
+    var tries = attempt || 0;
+    var cache = carried || [null, null, null, null];
+    if (tries === 0) mount.appendChild(el("div", { class: "mb-sr-note", text: "Searching\u2026" }));
+
+    Promise.all([
+      searchBucket("searchTracks", term, 20),
+      searchBucket("searchArtists", term, 12),
+      searchBucket("searchAlbums", term, 12),
+      searchBucket("searchPlaylists", term, 12),
+    ]).then(function (results) {
+      if (!mount.isConnected) return;
+
+      var merged = results.map(function (bucket, index) {
+        return bucket || cache[index];
+      });
+      /* A cold session rejects documents for the first few seconds; ask
+         again for whatever is still missing before drawing the page. */
+      var missing = merged.some(function (bucket) {
+        return !bucket;
+      });
+      if (missing && tries < 4) {
+        setTimeout(function () {
+          if (mount.isConnected) renderSearch(mount, term, tries + 1, merged);
+        }, 1200 * (tries + 1));
+        return;
+      }
+
+      mount.textContent = "";
+
+      var tracks = mapSearchTracks(merged[0]);
+      var artists = mapSearchArtists(merged[1]);
+      var albums = mapSearchAlbums(merged[2]);
+      var playlists = mapSearchPlaylists(merged[3]);
+
+      var top = [];
+      if (tracks[0]) {
+        top.push({
+          name: tracks[0].name,
+          subtitle: "Song \u00b7 " + tracks[0].artist,
+          image: tracks[0].image,
+          path: uriToPath(tracks[0].uri),
+        });
+      }
+      if (albums[0]) {
+        top.push({
+          name: albums[0].name,
+          subtitle: "Album \u00b7 " + albums[0].subtitle,
+          image: albums[0].image,
+          path: albums[0].path,
+        });
+      }
+      if (artists[0]) {
+        top.push({ name: artists[0].name, subtitle: "Artist", image: artists[0].image, path: artists[0].path });
+      }
+      if (playlists[0]) {
+        top.push({
+          name: playlists[0].name,
+          subtitle: "Playlist \u00b7 " + playlists[0].subtitle,
+          image: playlists[0].image,
+          path: playlists[0].path,
+        });
+      }
+
+      if (top.length) {
+        var topGrid = el("div", { class: "mb-sr-top" });
+        top.forEach(function (entry) {
+          topGrid.appendChild(searchCard(entry));
+        });
+        mount.appendChild(searchSection("Top Results", topGrid));
+      }
+
+      if (artists.length) {
+        var artistRow = el("div", { class: "mb-sr-artists" });
+        artists.slice(0, 6).forEach(function (artist) {
+          artistRow.appendChild(artistTile(artist));
+        });
+        mount.appendChild(searchSection("Artists", artistRow));
+      }
+
+      if (albums.length) {
+        mount.appendChild(searchSection("Albums", cardGrid(albums)));
+      }
+
+      if (tracks.length) {
+        mount.appendChild(searchSection("Songs", trackList(tracks)));
+        syncPlayingRows();
+      }
+
+      if (playlists.length) {
+        mount.appendChild(searchSection("Playlists", cardGrid(playlists)));
+      }
+
+      if (!top.length && !artists.length && !albums.length && !tracks.length && !playlists.length) {
+        mount.appendChild(el("div", { class: "mb-empty", text: "No results for \u201c" + term + "\u201d." }));
+      }
+    });
+  }
+
   var VIEW_ROUTES = {
     "/recently-played": { title: "Recently Played", kind: "recent" },
     "/browse/new-releases": { title: "New Releases", kind: "albums" },
@@ -1194,7 +1479,11 @@
       return { title: "Made For You", kind: "playlists", key: "made-for" };
     }
     var spec = VIEW_ROUTES[path];
-    if (!spec) return null;
+    if (!spec) {
+      var term = searchTerm();
+      if (!term) return null;
+      return { title: "", kind: "search", key: "search:" + term, query: term };
+    }
     return { title: spec.title, kind: spec.kind, key: path };
   }
 
@@ -1209,11 +1498,13 @@
     host.appendChild(root);
     state.view = root;
 
-    scroll.appendChild(
-      el("div", { class: "mb-view-head" }, [
-        el("h1", { class: "mb-view-title", text: spec.title }),
-      ])
-    );
+    if (spec.title) {
+      scroll.appendChild(
+        el("div", { class: "mb-view-head" }, [
+          el("h1", { class: "mb-view-title", text: spec.title }),
+        ])
+      );
+    }
 
     var mount = el("div", { class: "mb-view-body" });
     scroll.appendChild(mount);
@@ -1222,6 +1513,12 @@
       mount.textContent = "";
       mount.appendChild(el("div", { class: "mb-empty", text: label }));
     };
+
+    if (spec.kind === "search") {
+      mount.classList.add("mb-sr");
+      renderSearch(mount, spec.query);
+      return;
+    }
 
     if (spec.kind === "recent") {
       mountWhenReady(mount, fetchRecent, function (tracks) {
@@ -2266,7 +2563,7 @@
 
     var onError = function () {
       settle();
-      /* Load failed — clear the broken media, keep bg off, and fall back to
+      /* Load failed â€” clear the broken media, keep bg off, and fall back to
          stock dark surfaces so the UI never goes fully transparent. */
       media.textContent = "";
       node.classList.remove("mb-bg-image", "mb-bg-video");
@@ -2326,13 +2623,13 @@
         try {
           bgObjectUrl = URL.createObjectURL(blob);
         } catch (err) {
-          /* corrupted blob — treat as no background */
+          /* corrupted blob â€” treat as no background */
           return;
         }
         bgPaint(bgObjectUrl, /^video\//.test(blob.type) ? "video" : "image");
       })
       .catch(function () {
-        /* private mode blocks indexedDB — keep stock surfaces */
+        /* private mode blocks indexedDB â€” keep stock surfaces */
       });
   }
 

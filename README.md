@@ -21,6 +21,10 @@ install.ps1 / install.sh    installers
 | --- | --- |
 | ![Library](screenshots/library.jpg) | ![Album](screenshots/album.jpg) |
 
+| Search results |
+| --- |
+| ![Search results](screenshots/search-results.jpg) |
+
 | Liked songs |
 | --- |
 | ![Liked songs](screenshots/liked.jpg) |
@@ -48,6 +52,9 @@ install.ps1 / install.sh    installers
   hover, 44×44 cover scrims, 3-bar eq on the playing row, horizontal `Listen again`
   shelves with edge chevrons and a 5th-card peek.
 - Search rows drop the "Song" / "Playlist" pills; explicit markers stay.
+- Search results are rebuilt from Spotify's own search documents into BitChord's
+  layout: top-result cards three across, a fixed-width artist shelf, then album,
+  song and playlist sections, each with a 17/22 section head.
 - Native scrollbars removed, soft bottom fades on the main view and right rail.
 - Right-side Now Playing panel truncates long titles instead of clipping into the
   action icons.
