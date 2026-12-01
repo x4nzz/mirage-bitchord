@@ -14,7 +14,7 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var VERSION = "2.10.0";
+  var VERSION = "2.10.1";
   var ACCENT = "#fa243c";
 
   /* ============================================================
@@ -1185,6 +1185,7 @@
     "/library/artists": { title: "Artists", kind: "artists" },
     "/library/playlists": { title: "Playlists", kind: "playlists" },
     "/collection/tracks": { title: "Liked Songs", kind: "liked" },
+    "/now-playing": { title: "Now playing", kind: "nowplaying" },
   };
 
   function collectionSpec() {
@@ -1256,6 +1257,51 @@
         return fetchAlbums().then(artistsFromAlbums);
       }, cardGrid, function () {
         empty("No artists saved yet.");
+      });
+      return;
+    }
+
+    if (spec.kind === "nowplaying") {
+      var item = (function () {
+        try {
+          var data = Spicetify.Player.data;
+          return data && data.item ? data.item : null;
+        } catch (err) {
+          return null;
+        }
+      })();
+
+      if (!item) {
+        empty("Nothing playing.");
+        return;
+      }
+
+      var npTrack = toTrack(item);
+      var art = el("div", { class: "mb-np-art" }, [
+        npTrack.image ? el("img", { src: npTrack.image, alt: "", loading: "lazy" }) : null,
+      ]);
+      var meta = el("div", { class: "mb-np-meta" }, [
+        el("div", { class: "mb-np-title", text: npTrack.name }),
+        el("div", { class: "mb-np-artist", text: npTrack.artist }),
+      ]);
+      var lyricCol = el("div", { class: "mb-np-lyrics" });
+
+      mount.appendChild(el("div", { class: "mb-np" }, [art, meta, lyricCol]));
+
+      fetchLyrics(item).then(function (lines) {
+        lyricCol.textContent = "";
+        if (!lines || !lines.length) {
+          lyricCol.appendChild(el("div", { class: "mb-empty", text: "No synced lyrics for this one." }));
+          return;
+        }
+        lines.forEach(function (line, index) {
+          lyricCol.appendChild(
+            el("div", {
+              class: "mb-np-line" + (index === 0 ? " is-active" : ""),
+              text: line.text,
+            })
+          );
+        });
       });
       return;
     }

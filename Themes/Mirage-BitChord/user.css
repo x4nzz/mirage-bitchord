@@ -2277,6 +2277,75 @@ body.mb-has-bg .Root__top-container {
   margin-top: 18px;
 }
 
+/* ---------- Now playing ---------- */
+
+/* The sheet's left column, promoted to a route: big art over a two-column
+   lyric stack. */
+.mb-np {
+  display: grid;
+  grid-template-columns: 376px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 48px;
+  row-gap: 20px;
+  align-items: start;
+  padding-top: 8px;
+}
+
+.mb-np-art {
+  grid-row: 1 / span 2;
+  width: 376px;
+  height: 376px;
+  border-radius: var(--mb-r-art-lg);
+  overflow: hidden;
+  background-color: var(--mb-surface);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.25);
+}
+
+.mb-np-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mb-np-meta {
+  min-width: 0;
+}
+
+.mb-np-title {
+  font: var(--mb-title1);
+  color: var(--mb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-np-artist {
+  margin-top: 4px;
+  font: var(--mb-body);
+  color: var(--mb-subtext);
+}
+
+.mb-np-lyrics {
+  min-width: 0;
+  max-height: calc(100vh - 320px);
+  overflow-y: auto;
+  padding-right: 12px;
+  mask-image: linear-gradient(180deg, transparent 0, #000 8%, #000 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 8%, #000 88%, transparent 100%);
+}
+
+.mb-np-line {
+  padding: 6px 0;
+  font: 700 26px/32px var(--mb-font);
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.32);
+}
+
+.mb-np-line.is-active {
+  color: var(--mb-text);
+}
+
 /* BitChord's library grid is six across at 1920 and thins out with the
    viewport; fixed counts keep the cover size in step with the shelves
    instead of packing more, smaller tiles as the window grows. */
