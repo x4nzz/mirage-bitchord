@@ -1,51 +1,87 @@
 /* ============================================================
    Mirage-BitChord — Spotify Desktop
-   BitChord replica: 232px rail, flat charcoal canvas, floating
-   pill player, fullscreen now-playing sheet.
+   BitChord replica: 260px rail, flat #1f1f1f canvas, floating
+   glass pill player, fullscreen now-playing sheet.
    Every rule is scoped to the app shell; modals, menus and
    dialogs are deliberately left alone.
    ============================================================ */
 
+/* BitChord renders in DM Sans. Spotify ships Circular, so the face has
+   to come from the network; every rule below falls back to the system
+   grotesque when the import is blocked. */
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..800&display=swap");
+
+/* Values below are read off bitchord-8bw.pages.dev at 1920x949:
+   :root token block, computed styles of nav / shelf / card / row /
+   player pill. BitChord is a flat #1f1f1f canvas — no rail panel, no
+   page tint, no gradient. */
 :root {
-  --mb-main: #141414;
-  --mb-rail: #1b1b1e;
-  --mb-surface: #1b1b1e;
-  --mb-elevated: #232326;
-  --mb-hairline: rgba(255, 255, 255, 0.06);
-  --mb-hairline-strong: rgba(255, 255, 255, 0.12);
-  --mb-text: #ffffff;
-  --mb-subtext: #9a9aa0;
-  --mb-muted: #7a7a82;
-  --mb-accent: var(--mirage-accent, #fa243c);
-  --mirage-accent: #fa243c;
-  --mb-pill-w: 720px;
-  --mb-pill-h: 52px;
-  --mb-rail-w: 232px;
-  --mb-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --mb-cover-tint: 20 20 22;
+  --mb-main: #1f1f1f;
+  --mb-rail: transparent;
+  --mb-surface: #262628;
+  --mb-elevated: #2c2c2e;
+  --mb-hairline: rgba(255, 255, 255, 0.1);
+  --mb-hairline-strong: rgba(255, 255, 255, 0.14);
+  --mb-text: rgba(255, 255, 255, 0.92);
+  --mb-subtext: rgba(255, 255, 255, 0.64);
+  --mb-muted: rgba(255, 255, 255, 0.4);
+  --mb-hover: rgba(255, 255, 255, 0.05);
+  --mb-selected: rgba(255, 255, 255, 0.05);
+  --mb-accent: var(--mirage-accent, #fa586a);
+  --mirage-accent: #fa586a;
+  --mb-pill-w: 668px;
+  --mb-pill-h: 56px;
+  --mb-rail-w: 260px;
+  --mb-gutter: 40px;
+  --mb-spring: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --mb-cover-tint: 31 31 31;
   --mb-tint-alpha: 0.16;
 
-  --background-base: #141414;
-  --background-highlight: #1b1b1e;
-  --background-press: #101010;
-  --background-elevated-base: #1b1b1e;
-  --background-elevated-highlight: #232326;
-  --background-elevated-press: #18181a;
+  /* BitChord type ramp — straight from --header-emphasized .. --caption-2. */
+  --mb-font: "DM Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mb-h1: 700 34px / 40px var(--mb-font);
+  --mb-large: 700 26px / 32px var(--mb-font);
+  --mb-title1: 700 22px / 26px var(--mb-font);
+  --mb-title2: 700 17px / 22px var(--mb-font);
+  --mb-title3: 600 15px / 20px var(--mb-font);
+  --mb-body: 400 13px / 16px var(--mb-font);
+  --mb-body-strong: 600 13px / 16px var(--mb-font);
+  --mb-nav: 400 14px / 20px var(--mb-font);
+  --mb-callout: 400 12px / 15px var(--mb-font);
+  --mb-callout-strong: 600 12px / 15px var(--mb-font);
+  --mb-micro: 600 11px / 14px var(--mb-font);
+
+  /* Radii — --radius-artwork-small .. --radius-pill. */
+  --mb-r-art-sm: 5px;
+  --mb-r-art-md: 7px;
+  --mb-r-art-lg: 10px;
+  --mb-r-nav: 8px;
+  --mb-r-row: 6px;
+  --mb-r-pill: 1000px;
+
+  --background-base: #1f1f1f;
+  --background-highlight: #2a2a2a;
+  --background-press: #181818;
+  --background-elevated-base: #262628;
+  --background-elevated-highlight: #2c2c2e;
+  --background-elevated-press: #202022;
   --background-tinted-base: rgba(255, 255, 255, 0.05);
-  --background-tinted-highlight: rgba(255, 255, 255, 0.08);
+  --background-tinted-highlight: rgba(255, 255, 255, 0.07);
   --background-tinted-press: rgba(255, 255, 255, 0.03);
-  --text-base: #ffffff;
-  --text-subdued: #9a9aa0;
+  --text-base: rgba(255, 255, 255, 0.92);
+  --text-subdued: rgba(255, 255, 255, 0.64);
   --essential-base: #ffffff;
-  --decorative-base: #2a2a2e;
-  --decorative-subdued: #1b1b1e;
+  --decorative-base: #323232;
+  --decorative-subdued: #262628;
 }
 
 /* ---------- Frame ---------- */
 
+/* Four tracks: top-banner, global-nav, content, player. BitChord has no
+   top strip and no global nav, so the first two collapse to zero. */
 .Root__top-container {
   grid-template-columns: var(--mb-rail-w) minmax(0, 1fr) 0 !important;
-  grid-template-rows: 0 28px minmax(0, 1fr) 76px !important;
+  grid-template-rows: 0 0 minmax(0, 1fr) calc(var(--mb-pill-h) + 20px) !important;
   gap: 0 !important;
   padding: 0 !important;
   background-color: var(--mb-main) !important;
@@ -61,39 +97,28 @@
   display: none !important;
 }
 
-/* ---------- Top strip ---------- */
+/* One typeface across the shell. BitChord is DM Sans end to end; the
+   stock Circular stack reads narrower and rounder, which is the single
+   loudest difference in a side-by-side. */
+.Root__top-container,
+.Root__top-container *:not(svg):not(path):not(circle):not(rect):not(line) {
+  font-family: var(--mb-font) !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------- Top strip eliminated: BitChord has no 28px gap ---------- */
 
 .Root__globalNav {
-  height: 28px !important;
-  min-height: 28px !important;
-  padding: 0 12px !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
-  display: flex !important;
-  align-items: center !important;
-  -webkit-app-region: drag;
-}
-
-.Root__globalNav .main-globalNav-searchSection,
-.Root__globalNav .custom-navlinks-scrollable_container,
-.Root__globalNav .main-topBar-topbarContentRight,
-.Root__globalNav [data-testid="global-nav-bar"] {
   display: none !important;
 }
 
-/* Everything in the stock bar goes: BitChord keeps a clean 40px strip
-   for window dragging, with no history buttons or overflow menu. */
-.Root__globalNav > * {
-  display: none !important;
-}
-
-.Root__globalNav {
-  background: transparent !important;
-}
-
-/* The OS caption buttons sit over the top-right corner; keep the strip
-   behind them fully transparent so no rectangle is drawn there. */
 .body-drag-top,
 .Root__top-bar,
 .Root__top-bar::before,
@@ -111,11 +136,15 @@
 
 /* ---------- Left rail ---------- */
 
+/* BitChord's nav is a 260px glass column that sits flush on the page
+   canvas — no panel fill, no right border, no radius. */
 .Root__nav-bar {
   width: 100% !important;
   min-width: 0 !important;
-  background-color: var(--mb-rail) !important;
-  border-right: 1px solid var(--mb-hairline) !important;
+  background-color: rgba(38, 38, 40, 0.6) !important;
+  -webkit-backdrop-filter: saturate(220%) blur(16px) !important;
+  backdrop-filter: saturate(220%) blur(16px) !important;
+  border: 0 !important;
   border-radius: 0 !important;
   overflow: hidden !important;
 }
@@ -145,14 +174,16 @@
   display: flex !important;
   align-items: flex-end !important;
   justify-content: center !important;
-  height: 76px !important;
-  padding: 0 0 6px !important;
+  height: calc(var(--mb-pill-h) + 20px) !important;
+  padding: 0 0 20px !important;
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
   z-index: 14;
 }
 
+/* .glass-pill: 668x56, fully rounded, #262628 at 60% over
+   saturate(220%) blur(16px), .5px inner stroke at 25%. */
 .Root__now-playing-bar aside.main-nowPlayingBar-container {
   position: relative !important;
   width: var(--mb-pill-w) !important;
@@ -160,14 +191,19 @@
   height: var(--mb-pill-h) !important;
   min-height: var(--mb-pill-h) !important;
   margin: 0 auto !important;
-  padding: 0 10px !important;
-  border-radius: 14px !important;
-  border: 1px solid rgba(255, 255, 255, 0.11) !important;
-  background: rgba(30, 30, 34, 0.82) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
-  backdrop-filter: blur(28px) saturate(160%) !important;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5) !important;
-  overflow: visible !important;
+  padding: 0 16px !important;
+  border-radius: var(--mb-r-pill) !important;
+  border: 0 !important;
+  background: rgba(38, 38, 40, 0.6) !important;
+  -webkit-backdrop-filter: saturate(220%) blur(16px) !important;
+  backdrop-filter: saturate(220%) blur(16px) !important;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2),
+    inset 0.5px 0.5px 0 rgba(255, 255, 255, 0.25),
+    inset 0.5px -0.5px 0 rgba(255, 255, 255, 0.25),
+    inset -0.5px 0.5px 0 rgba(255, 255, 255, 0.25),
+    inset -0.5px -0.5px 0 rgba(255, 255, 255, 0.25) !important;
+  overflow: hidden !important;
+  z-index: 1;
 }
 
 /* Single row: controls | track | utilities. The DOM order is
@@ -634,62 +670,65 @@ body,
   flex-direction: column;
   width: 100%;
   height: 100%;
-  padding: 10px 8px 6px;
+  padding: 0 12px 0 20px;
   box-sizing: border-box;
 }
 
+/* Wordmark sits at 28/32 in the live nav: 24px tall, 13px label,
+   22x14.6 mark, 8px gap. */
 .mb-rail-brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 8px 16px;
+  gap: 8px;
+  height: 72px;
+  margin: 0 -8px;
+  padding: 0 8px;
   color: var(--mb-text);
 }
 
 .mb-rail-mark {
   display: flex;
-  color: var(--mb-accent);
+  color: var(--mb-text);
 }
 
 .mb-rail-wordmark {
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font: var(--mb-body-strong);
+  font-size: 15px;
+  letter-spacing: -0.01em;
 }
 
 .mb-rail-primary {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding-bottom: 8px;
+  gap: 2px;
+  padding-bottom: 4px;
 }
 
+/* h-9, rounded-nav, p-1, gap-2, type-body-reduced. */
 .mb-rail-item {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 8px;
   width: 100%;
-  height: 34px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 4px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--mb-r-nav);
   background: transparent;
-  color: var(--mb-subtext);
-  font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
+  color: var(--mb-text);
+  font: var(--mb-nav);
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.1s ease-in, color 0.1s ease-in;
 }
 
 .mb-rail-item:hover {
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: var(--mb-hover);
   color: var(--mb-text);
 }
 
 .mb-rail-item.is-active {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--mb-selected);
   color: var(--mb-text);
 }
 
@@ -700,12 +739,12 @@ body,
   width: 18px;
   height: 18px;
   flex: 0 0 18px;
-  color: var(--mb-muted);
+  color: var(--mb-text);
 }
 
 .mb-rail-item.is-active .mb-rail-icon,
 .mb-rail-item:hover .mb-rail-icon {
-  color: var(--mb-accent);
+  color: var(--mb-text);
 }
 
 .mb-rail-label {
@@ -722,32 +761,38 @@ body,
   overflow-x: hidden;
   overscroll-behavior: contain;
   padding: 2px 0 10px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
 }
 
 .mb-rail-group {
-  padding: 10px 0 4px;
+  padding: 0;
 }
 
+/* type-callout-emphasized, text-secondary, mt-4 px-2 py-1.
+   BitChord does not uppercase or track these. */
 .mb-rail-group-title {
-  padding: 0 10px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--mb-muted);
+  margin-top: 16px;
+  padding: 4px 8px;
+  font: var(--mb-callout-strong);
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--mb-subtext);
 }
 
 .mb-rail-group-items {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+}
+
+/* Playlist list continues the Spotify group, so it carries no heading
+   and no leading gap of its own. */
+.mb-rail-dynamic {
+  padding-top: 2px;
 }
 
 .mb-rail-empty {
-  padding: 4px 10px;
-  font-size: 12px;
+  padding: 4px 8px;
+  font: var(--mb-callout);
   color: var(--mb-muted);
 }
 
@@ -757,9 +802,9 @@ body,
   justify-content: space-between;
   gap: 8px;
   flex: 0 0 auto;
-  margin-top: 4px;
-  padding: 9px 6px 2px;
-  border-top: 1px solid var(--mb-hairline);
+  margin: 0 -4px;
+  padding: 9px 4px 10px;
+  border-top: 0;
 }
 
 .mb-rail-user {
@@ -775,13 +820,13 @@ body,
   flex: 0 0 26px;
   border-radius: 50%;
   object-fit: cover;
-  background: #26262a;
+  background: #262628;
 }
 
 .mb-rail-username {
   min-width: 0;
-  font-size: 12.5px;
-  color: var(--mb-subtext);
+  font: var(--mb-callout);
+  color: var(--mb-text);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -791,18 +836,18 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--mb-r-nav);
   background: transparent;
-  color: var(--mb-muted);
+  color: var(--mb-subtext);
   cursor: pointer;
 }
 
 .mb-rail-settings:hover {
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: var(--mb-hover);
   color: var(--mb-text);
 }
 
@@ -833,42 +878,53 @@ body,
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  /* Bottom pad clears the floating pill so the last shelf row
-     can scroll fully into view. */
-  padding: 6px 36px 104px;
+  /* BitChord's inner shell: 116px under the last shelf (player pill
+     height + bottom offset + 40). The 32px top pad lives on
+     .mb-home-head. */
+  padding: 0 0 116px;
   box-sizing: border-box;
 }
 
+/* --header-emphasized: 700 34/40, at the 40px body gutter. */
 .mb-home-greeting {
   margin: 0;
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  padding: 0 var(--mb-gutter);
+  font: var(--mb-h1);
+  letter-spacing: -0.01em;
   color: var(--mb-text);
 }
 
 .mb-home-sub {
   margin-top: 5px;
-  font-size: 13px;
-  color: var(--mb-muted);
+  padding: 0 var(--mb-gutter);
+  font: var(--mb-body);
+  color: var(--mb-subtext);
+}
+
+/* Section mounts sit inside .mb-home-scroll, which has no side padding;
+   each .mb-section supplies its own 40px gutter. */
+.mb-section-mount {
+  padding: 0;
 }
 
 .mb-section {
-  margin-top: 34px;
+  margin-top: 36px;
+  padding: 0 var(--mb-gutter);
 }
 
+/* Heading wrapper is type-title-2-emphasized with mb-3.5 (14px). */
 .mb-sec-head {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: 2px;
+  min-height: 22px;
+  margin-bottom: 14px;
 }
 
 .mb-sec-title {
   margin: 0;
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font: var(--mb-title2);
+  letter-spacing: normal;
   color: var(--mb-text);
 }
 
@@ -876,30 +932,32 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-top: 2px;
+  width: 18px;
+  height: 18px;
+  margin-top: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
-  color: var(--mb-muted);
+  color: var(--mb-subtext);
   cursor: pointer;
 }
 
 .mb-sec-more:hover {
-  background-color: rgba(255, 255, 255, 0.06);
   color: var(--mb-text);
 }
 
+/* Track-row shelves are four columns wide on BitChord; the grid scrolls
+   sideways once a shelf carries more than sixteen rows. */
 .mb-grid4 {
   display: grid;
   grid-auto-flow: column;
-  grid-template-rows: repeat(4, 54px);
-  grid-auto-columns: clamp(236px, calc((100% - 76px) / 4.18), 310px);
-  gap: 4px 20px;
+  grid-template-rows: repeat(auto-fit, 55px);
+  grid-auto-columns: calc((100% - 60px) / 4);
+  gap: 0 20px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-bottom: 2px;
+  margin: 0 calc(var(--mb-gutter) * -1);
+  padding: 2px var(--mb-gutter);
 }
 
 /* Long collections (Liked Songs, a 300-row library) read as a vertical
@@ -907,8 +965,69 @@ body,
 .mb-track-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-top: 16px;
+  gap: 0;
+  margin-top: 24px;
+}
+
+/* BitChord's table: Song / Artist / Album / Time, one hairline per row,
+   a 12/15 600 header over the first rule. */
+.mb-list-head,
+.mb-row.is-table {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 2.2fr) minmax(0, 1.5fr) minmax(0, 1.8fr) 52px;
+  gap: 12px;
+  align-items: center;
+  padding: 0 14px 0 0;
+  box-sizing: border-box;
+}
+
+.mb-list-head {
+  height: 30px;
+  border-bottom: 1px solid var(--mb-hairline);
+  font: var(--mb-callout-strong);
+  color: var(--mb-subtext);
+  white-space: nowrap;
+}
+
+.mb-list-cell.is-time {
+  text-align: right;
+}
+
+.mb-row.is-table {
+  height: 55px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--mb-hairline);
+}
+
+.mb-row.is-table .mb-row-title {
+  font: var(--mb-body);
+}
+
+.mb-row-artist,
+.mb-row-album {
+  min-width: 0;
+  font: var(--mb-callout);
+  color: var(--mb-subtext);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-row.is-table .mb-row-time {
+  margin-left: 0;
+  text-align: right;
+}
+
+@media (max-width: 1180px) {
+  .mb-list-head,
+  .mb-row.is-table {
+    grid-template-columns: 40px minmax(0, 2.2fr) minmax(0, 1.5fr) 52px;
+  }
+
+  .mb-list-head .mb-list-cell:nth-child(4),
+  .mb-row-album {
+    display: none;
+  }
 }
 
 .mb-track-list .mb-row {
@@ -922,38 +1041,39 @@ body,
 .mb-row-time {
   margin-left: 12px;
   flex: 0 0 auto;
-  font-size: 12px;
+  font: var(--mb-callout);
   font-variant-numeric: tabular-nums;
   color: var(--mb-subtext);
 }
 
+/* h-[55px], grid-cols-[40px_minmax(0,1fr)_auto], gap-x-3, py-[7.5px]. */
 .mb-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  height: 54px;
-  padding: 0 8px;
+  height: 55px;
+  padding: 0 14px 0 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--mb-r-row);
   background: transparent;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.1s ease-in;
 }
 
 .mb-row:hover {
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: var(--mb-hover);
 }
 
 .mb-row-art {
   position: relative;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
-  border-radius: 5px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: var(--mb-r-art-sm);
   overflow: hidden;
-  background: #202024;
+  background: #323232;
 }
 
 .mb-row-art img {
@@ -1065,8 +1185,7 @@ body,
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 13.5px;
-  font-weight: 500;
+  font: var(--mb-body);
   color: var(--mb-text);
   white-space: nowrap;
   overflow: hidden;
@@ -1093,7 +1212,7 @@ body,
 }
 
 .mb-row-sub {
-  font-size: 12px;
+  font: var(--mb-callout);
   color: var(--mb-subtext);
   white-space: nowrap;
   overflow: hidden;
@@ -1112,12 +1231,17 @@ body,
   position: relative;
 }
 
+/* BitChord shelves are a six-across grid inside the 40px gutter; the
+   row itself scrolls, so cards run under the gutter and past the edge. */
 .mb-shelf {
-  display: flex;
-  gap: 16px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(150px, calc((100% - 100px) / 6), 260px);
+  gap: 20px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 2px 2px 6px;
+  margin: 0 calc(var(--mb-gutter) * -1);
+  padding: 2px var(--mb-gutter) 4px;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -1140,13 +1264,13 @@ body,
   -webkit-mask-image: linear-gradient(
     to right,
     #000 0,
-    #000 calc(100% - 40px),
+    #000 calc(100% - 24px),
     transparent 100%
   );
   mask-image: linear-gradient(
     to right,
     #000 0,
-    #000 calc(100% - 40px),
+    #000 calc(100% - 24px),
     transparent 100%
   );
 }
@@ -1156,8 +1280,7 @@ body,
 }
 
 .mb-card {
-  flex: 0 0 185px;
-  width: 185px;
+  width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1165,34 +1288,42 @@ body,
   cursor: pointer;
 }
 
+/* rounded-artwork-md (7px) + .artwork-stroke inner hairline. */
 .mb-card-art {
   position: relative;
-  width: 185px;
-  height: 185px;
-  border-radius: 10px;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--mb-r-art-md);
   overflow: hidden;
-  background: #202024;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  transition: transform 0.28s var(--mb-spring), box-shadow 0.28s ease;
+  background: #323232;
+  transition: none;
+}
+
+.mb-card-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0.5px 0.5px 0 rgba(255, 255, 255, 0.25),
+    inset 0.5px -0.5px 0 rgba(255, 255, 255, 0.25),
+    inset -0.5px 0.5px 0 rgba(255, 255, 255, 0.25),
+    inset -0.5px -0.5px 0 rgba(255, 255, 255, 0.25);
 }
 
 .mb-card:hover .mb-card-art {
-  transform: translateY(-2px);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
+  transform: none;
+  box-shadow: none;
 }
 
+/* bg-lockup-hover at full cover: no gradient, no scrim, no lift. */
 .mb-card-scrim {
   position: absolute;
   inset: 0;
   z-index: 1;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.28) 0,
-    rgba(0, 0, 0, 0.02) 40%,
-    rgba(0, 0, 0, 0) 100%
-  );
+  background: rgba(51, 51, 51, 0.3);
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.1s ease-in;
 }
 
 .mb-card:hover .mb-card-scrim {
@@ -1205,10 +1336,9 @@ body,
   justify-content: center;
   width: 100%;
   height: 100%;
-  font-size: 48px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.72);
-  background: linear-gradient(145deg, #2c2c33, #1a1a1e);
+  font: var(--mb-h1);
+  color: var(--mb-subtext);
+  background: #323232;
 }
 
 .mb-card.is-round .mb-card-art {
@@ -1220,11 +1350,11 @@ body,
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.4s var(--mb-spring);
+  transition: none;
 }
 
 .mb-card:hover .mb-card-art img {
-  transform: scale(1.04);
+  transform: none;
 }
 
 .mb-card-play {
@@ -1249,10 +1379,11 @@ body,
   transform: none;
 }
 
+/* mt-2 + type-callout for the title, type-callout text-secondary
+   for the subtitle. */
 .mb-card-title {
-  margin-top: 9px;
-  font-size: 13px;
-  font-weight: 600;
+  margin-top: 8px;
+  font: var(--mb-callout);
   color: var(--mb-text);
   white-space: nowrap;
   overflow: hidden;
@@ -1261,7 +1392,7 @@ body,
 
 .mb-card-sub {
   margin-top: 1px;
-  font-size: 11.5px;
+  font: var(--mb-callout);
   color: var(--mb-subtext);
   white-space: nowrap;
   overflow: hidden;
@@ -1270,15 +1401,16 @@ body,
 
 .mb-shelf-nav {
   position: absolute;
-  top: 74px;
+  top: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(28, 28, 32, 0.9);
+  border: 0;
+  background: rgba(38, 38, 40, 0.9);
   color: #fff;
   cursor: pointer;
   opacity: 0;
@@ -1379,6 +1511,7 @@ body,
   align-items: center;
   gap: 56px;
   width: min(1080px, 88vw);
+  max-width: calc(100vw - 80px);
   transform: translateY(18px) scale(0.98);
   transition: transform 0.42s var(--mb-spring);
 }
@@ -1746,9 +1879,7 @@ html.mb-sheet-open {
   padding-right: 156px !important;
 }
 
-.mb-sheet-head {
-  padding-right: 156px;
-}
+/* .mb-sheet-head is unused; removed 156px padding that would off-center .mb-sheet-inner */
 
 /* ---------- Stock Spotify marks ---------- */
 
@@ -1762,6 +1893,8 @@ html.mb-sheet-open {
 
 /* ---------- Search bar ---------- */
 
+/* BitChord centres a 512x40 pill at the top of the main column:
+   bg-quinary, 1px search-bar border, full round, 16px icon. */
 .mb-search {
   position: absolute;
   top: 0;
@@ -1770,34 +1903,38 @@ html.mb-sheet-open {
   z-index: 9;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  height: 58px;
-  padding: 0 156px 0 32px;
+  height: 72px;
+  padding: 0 156px;
   box-sizing: border-box;
-  background: linear-gradient(180deg, rgba(20, 20, 20, 0.94) 0%, rgba(20, 20, 20, 0) 100%);
+  background: transparent;
   pointer-events: none;
 }
 
 .mb-search-icon {
+  position: absolute;
+  left: 50%;
+  margin-left: -240px;
   display: flex;
   align-items: center;
   color: var(--mb-muted);
   pointer-events: none;
+  z-index: 1;
 }
 
 .mb-search-input {
   pointer-events: auto;
-  width: min(520px, 56vw);
-  height: 38px;
-  padding: 0 14px;
-  border: 1px solid var(--mb-hairline-strong);
-  border-radius: 10px;
+  width: min(512px, 56vw);
+  height: 40px;
+  padding: 0 16px 0 40px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: var(--mb-r-pill);
   background: rgba(255, 255, 255, 0.05);
   color: var(--mb-text);
-  font: inherit;
-  font-size: 13.5px;
+  font: var(--mb-body);
   outline: none;
-  transition: border-color 0.16s ease, background 0.16s ease;
+  transition: border-color 0.1s ease-in, background 0.1s ease-in;
 }
 
 .mb-search-input::placeholder {
@@ -1806,16 +1943,11 @@ html.mb-sheet-open {
 
 .mb-search-input:focus {
   border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .mb-search-hint {
-  margin-left: auto;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--mb-muted);
-  pointer-events: none;
+  display: none;
 }
 
 /* ---------- Settings modal ---------- */
@@ -2039,8 +2171,16 @@ html.mb-sheet-open {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(var(--mb-bg-blur, 18px)) brightness(calc(1 - var(--mb-bg-dim, 0.35)));
+  filter: blur(var(--mb-bg-blur, 18px)) brightness(calc(1 - var(--mb-bg-dim, 0.45))) saturate(0.9);
   transform: scale(1.06);
+}
+
+.mb-bg-media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 0%, rgba(31, 31, 31, 0.55) 70%, #1f1f1f 100%);
+  pointer-events: none;
 }
 
 body.mb-has-bg .Root__top-container,
@@ -2064,11 +2204,7 @@ body.mb-has-bg .main-actionBar-ActionBarRow {
 }
 
 body.mb-has-bg .mb-search {
-  background: linear-gradient(180deg, rgba(16, 16, 18, 0.72) 0%, transparent 100%);
-}
-
-body.mb-has-bg .Root__nav-bar {
-  background: rgba(16, 16, 18, 0.78) !important;
+  background: transparent;
 }
 
 body.mb-has-bg .Root__top-container {
@@ -2102,16 +2238,15 @@ body.mb-has-bg .Root__top-container {
 
 .mb-home-head,
 .mb-view-head {
-  padding-top: 6px;
+  padding-top: 32px;
 }
 
 .mb-home-greeting,
 .mb-view-title {
   margin: 0;
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  color: #ffffff;
+  font: var(--mb-h1);
+  letter-spacing: -0.01em;
+  color: var(--mb-text);
 }
 
 /* ---------- Library + browse views ---------- */
@@ -2133,7 +2268,7 @@ body.mb-has-bg .Root__top-container {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 6px 36px 110px;
+  padding: 0 var(--mb-gutter) 116px;
   box-sizing: border-box;
   contain: layout style paint;
 }
@@ -2142,11 +2277,32 @@ body.mb-has-bg .Root__top-container {
   margin-top: 18px;
 }
 
+/* BitChord's library grid is six across at 1920 and thins out with the
+   viewport; fixed counts keep the cover size in step with the shelves
+   instead of packing more, smaller tiles as the window grows. */
 .mb-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-  gap: 24px 16px;
-  margin-top: 20px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 24px 20px;
+  margin-top: 24px;
+}
+
+@media (max-width: 1560px) {
+  .mb-card-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1280px) {
+  .mb-card-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1000px) {
+  .mb-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .mb-card-grid .mb-card {
@@ -2242,7 +2398,12 @@ body.mb-has-bg .Root__top-container {
 /* Result type pills use a hashed Encore class; match the semantic tag id
    first so a Spotify update cannot resurrect them. */
 .Root__main-view:has(.mb-search) [data-encore-id="tag"],
-.Root__main-view:has(.mb-search) .e-101111-tag {
+.Root__main-view:has(.mb-search) .e-101111-tag,
+.Root__main-view:has(.mb-search) [data-testid="type-badge"],
+.Root__main-view:has(.mb-search) [data-encore-id="type-badge"],
+.Root__main-view:has(.mb-search) .main-searchResult-typeBadge,
+.Root__main-view:has(.mb-search) .searchResult-type,
+.Root__main-view:has(.mb-search) .searchResultTypeBadge {
   display: none !important;
 }
 
@@ -2259,40 +2420,95 @@ body.mb-has-bg .Root__top-container {
 
 .Root__main-view:has(.mb-search) .main-shelf-shelfGrid > * > a,
 .Root__main-view:has(.mb-search) .main-card-card {
-  border-radius: 10px;
+  border-radius: var(--mb-r-art-lg);
 }
 
-/* Browse tiles ship as saturated colour blocks with skewed artwork.
-   BitChord flattens them onto the same matte card surface used by the
-   rest of the shell, keeping the artwork only as a quiet texture. */
-.Root__main-view:has(.mb-search) a[href^="/genre/"],
+/* BitChord's search landing heading is a section title, not a page
+   title: 17/700, sitting directly under the search pill. */
+.Root__main-view:has(.mb-search) h1,
+.Root__main-view:has(.mb-search) .main-shelf-title {
+  font: var(--mb-title2) !important;
+  letter-spacing: normal !important;
+  color: var(--mb-text) !important;
+}
+
+/* The genre grid runs four across, matching the mood tiles. */
+.Root__main-view:has(.mb-search) .main-shelf-shelfGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 20px !important;
+}
+
+@media (max-width: 1100px) {
+  .Root__main-view:has(.mb-search) .main-shelf-shelfGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+/* BitChord's search landing is a grid of saturated 16:9 colour tiles with
+   a 17/700 label pinned bottom-left. Spotify already assigns each genre
+   its own colour inline, so the tile keeps it and only the skewed
+   artwork is dropped; the sheen is an overlay so the base colour shows. */
+.Root__main-view:has(.mb-search) a[href^="/genre/"] {
+  display: block !important;
+  border-radius: var(--mb-r-art-lg) !important;
+  overflow: hidden !important;
+  transition: filter 0.12s ease-in;
+}
+
 .Root__main-view:has(.mb-search) a[href^="/genre/"] > div,
 .mb-genre-tile {
-  background-color: #19191c !important;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 10px !important;
-  overflow: hidden;
-  transition: background-color 0.16s ease, transform 0.24s var(--mb-spring);
+  position: relative !important;
+  display: block !important;
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 16 / 9;
+  border: 0 !important;
+  border-radius: var(--mb-r-art-lg) !important;
+  overflow: hidden !important;
+  transition: filter 0.12s ease-in;
 }
 
-.Root__main-view:has(.mb-search) a[href^="/genre/"]:hover,
-.Root__main-view:has(.mb-search) a[href^="/genre/"]:hover > div,
-.mb-genre-tile:hover {
-  background-color: #212126 !important;
-  transform: translateY(-2px);
+/* Soft top-left sheen, matching the gradient BitChord lays over its
+   tiles without flattening the base colour underneath. */
+.Root__main-view:has(.mb-search) a[href^="/genre/"] > div::after,
+.mb-genre-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(255, 255, 255, 0.02) 45%,
+    rgba(0, 0, 0, 0.06) 100%
+  );
+}
+
+.Root__main-view:has(.mb-search) a[href^="/genre/"]:hover {
+  transform: none !important;
+  filter: brightness(1.1);
 }
 
 .Root__main-view:has(.mb-search) a[href^="/genre/"] img,
 .mb-genre-tile img {
-  opacity: 0.24 !important;
-  filter: grayscale(0.85) contrast(1.05);
-  transition: opacity 0.2s ease, filter 0.2s ease;
+  display: none !important;
 }
 
-.Root__main-view:has(.mb-search) a[href^="/genre/"]:hover img,
-.mb-genre-tile:hover img {
-  opacity: 0.32 !important;
-  filter: grayscale(0.5) contrast(1.05);
+/* Label: 17/22 700 white, 16px in from the bottom-left corner. */
+.Root__main-view:has(.mb-search) a[href^="/genre/"] > div > span,
+.mb-genre-tile > span {
+  position: absolute !important;
+  left: 16px !important;
+  right: 16px !important;
+  bottom: 14px !important;
+  top: auto !important;
+  z-index: 2;
+  margin: 0 !important;
+  padding: 0 !important;
+  font: var(--mb-title2) !important;
+  color: #ffffff !important;
+  white-space: normal !important;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.28);
 }
 
 /* ---------- Accent + green kill ---------- */
@@ -2302,9 +2518,9 @@ body.mb-has-bg .Root__top-container {
   --spice-button-active: var(--mb-accent);
   --spice-highlight: var(--mb-accent);
   --background-bright-accent: var(--mb-accent);
-  --background-tinted-base: #141414;
-  --background-tinted-highlight: #1a1a1c;
-  --background-tinted-press: #101010;
+  --background-tinted-base: #262628;
+  --background-tinted-highlight: #2c2c2e;
+  --background-tinted-press: #202022;
   --essential-bright-accent: var(--mb-accent);
   --text-bright-accent: var(--mb-accent);
   --text-sub-bright: var(--mb-accent);
@@ -2331,70 +2547,448 @@ button[data-encore-id="buttonPrimary"],
 
 /* ---------- Entity pages: album / artist / playlist / liked ---------- */
 
+/* BitChord flattens entity headers onto the page canvas: no tinted
+   header, no gradient, no scrim. The hero art is the only colour. */
 .Root__main-view .main-entityHeader-backgroundColor,
-.Root__main-view .main-entityHeader-container {
-  background-color: var(--mb-main) !important;
+.Root__main-view .main-entityHeader-container,
+.Root__main-view [class*="actionBarBackground"] {
+  background-color: transparent !important;
   background-image: none !important;
 }
 
+/* 60px of air above a 264px cover sitting on the 36px gutter; the text
+   column starts 44px to its right and top-aligns with the art. */
 .Root__main-view .main-entityHeader-container {
-  padding-right: 156px;
+  padding: 0 !important;
+  min-height: 0 !important;
 }
 
-.Root__main-view .main-entityHeader-title h1 {
-  font-size: 42px;
-  font-weight: 700;
-  letter-spacing: -0.035em;
-  color: #ffffff;
+.Root__main-view .main-entityHeader-contentWrapper {
+  padding: 60px 156px 24px 36px !important;
+  align-items: flex-start !important;
+  box-sizing: border-box;
 }
 
+.Root__main-view .main-entityHeader-headerText {
+  justify-content: flex-start !important;
+}
+
+.Root__main-view .main-entityHeader-preTitle,
 .Root__main-view .main-entityHeader-metaData,
 .Root__main-view .main-entityHeader-metaData a {
+  font: var(--mb-callout) !important;
   color: var(--mb-subtext) !important;
+}
+
+/* Encore pins the headline at 96px with an important rule; the shorthand
+   cannot win against it, so the size is set longhand. */
+.Root__main-view .main-entityHeader-title h1 {
+  font-family: var(--mb-font) !important;
+  font-size: 26px !important;
+  line-height: 32px !important;
+  font-weight: 700 !important;
+  letter-spacing: normal !important;
+  color: var(--mb-text) !important;
+}
+
+.Root__main-view .main-entityHeader-title {
+  overflow: visible !important;
+}
+
+/* 264px cover, 7px radius, .5px inner stroke. */
+.Root__main-view .main-entityHeader-imageContainer,
+.Root__main-view .main-entityHeader-image {
+  width: 264px !important;
+  height: 264px !important;
+  min-width: 264px !important;
+  margin: 0 44px 0 0 !important;
+  align-self: flex-start !important;
+  border-radius: var(--mb-r-art-md) !important;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.25) !important;
 }
 
 .Root__main-view .main-actionBar-ActionBar,
 .Root__main-view .main-actionBar-ActionBarRow,
 .Root__main-view .main-actionBar-background {
-  background-color: var(--mb-main) !important;
+  background-color: transparent !important;
   background-image: none !important;
+}
+
+/* The action row lines up under the hero's text column: 36px gutter,
+   264px cover, 44px gap. */
+.Root__main-view .main-actionBar-ActionBarRow {
+  padding: 8px 156px 8px 344px !important;
+}
+
+@media (max-width: 1180px) {
+  .Root__main-view .main-actionBar-ActionBarRow {
+    padding-left: 36px !important;
+  }
+}
+
+/* Play is a white 150x36 pill; shuffle and the overflow are 36px
+   circles on bg-quinary with a 0.75px quaternary ring. */
+.Root__main-view .main-playButton-PlayButton button,
+.Root__main-view .main-actionBar-ActionBar [data-testid="play-button"] {
+  height: 36px !important;
+  min-width: 150px !important;
+  padding: 0 12px !important;
+  border-radius: 24px !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  font: var(--mb-title3) !important;
+}
+
+.Root__main-view .main-playButton-PlayButton button *,
+.Root__main-view .main-actionBar-ActionBar [data-testid="play-button"] * {
+  color: #000000 !important;
+  fill: #000000 !important;
+}
+
+/* Encore paints the icon wrapper as a filled accent disc; BitChord's pill
+   is one flat white lozenge with a bare black glyph. */
+.Root__main-view .main-playButton-PlayButton button > span,
+.Root__main-view .main-actionBar-ActionBar [data-testid="play-button"] > span {
+  width: auto !important;
+  height: auto !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #000000 !important;
+}
+
+/* Every other action is a quinary circle with a quaternary ring, never a
+   solid accent disc. */
+.Root__main-view .main-actionBar-ActionBarRow button:not([data-encore-id="buttonPrimary"]) {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 50% !important;
+  border: 0.75px solid rgba(255, 255, 255, 0.1) !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  color: var(--mb-text) !important;
+}
+
+.Root__main-view .main-actionBar-ActionBarRow button:not([data-encore-id="buttonPrimary"]) svg {
+  fill: var(--mb-text) !important;
+  color: var(--mb-text) !important;
+}
+
+.Root__main-view .main-playButton-PlayButton button:hover,
+.Root__main-view .main-actionBar-ActionBar [data-testid="play-button"]:hover {
+  background-color: #ffffff !important;
+  transform: none !important;
+}
+
+.Root__main-view .main-actionBar-ActionBar .main-button-secondary,
+.Root__main-view .main-actionBar-ActionBar button[aria-label="Shuffle"],
+.Root__main-view .main-actionBar-ActionBar button[aria-label="More options"] {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 50% !important;
+  border: 0.75px solid rgba(255, 255, 255, 0.1) !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  color: var(--mb-text) !important;
 }
 
 .Root__main-view .main-trackList-trackListHeader {
   border-bottom: 1px solid var(--mb-hairline) !important;
 }
 
+.Root__main-view .main-trackList-trackListHeader .main-trackList-column {
+  font: var(--mb-callout-strong) !important;
+  color: var(--mb-subtext) !important;
+}
+
 .Root__main-view .main-trackList-trackListRow {
-  border-radius: 8px;
-  transition: background-color 0.14s ease;
+  height: 55px !important;
+  border-radius: 0;
+  transition: background-color 0.1s ease-in;
 }
 
 .Root__main-view .main-trackList-trackListRow:hover {
-  background-color: rgba(255, 255, 255, 0.055) !important;
+  background-color: var(--mb-hover) !important;
 }
 
 .Root__main-view .main-trackList-rowTitle {
-  color: #ffffff !important;
-  font-weight: 500;
+  font: var(--mb-body) !important;
+  color: var(--mb-text) !important;
 }
 
 .Root__main-view .main-trackList-rowSubTitle,
 .Root__main-view .main-trackList-rowSectionVariable {
+  font: var(--mb-callout) !important;
   color: var(--mb-subtext) !important;
 }
 
+.Root__main-view .main-trackList-trackListRow .main-trackList-rowSectionIndex {
+  color: var(--mb-subtext) !important;
+  font: var(--mb-callout) !important;
+}
+
+/* BitChord keeps the table monochrome: the playing marker is a white
+   three-bar meter, and the row-end controls sit at secondary opacity
+   until hovered. Nothing in a track table paints the accent. */
 .Root__main-view .main-trackList-playingIcon,
-.Root__main-view .main-trackList-rowPlayPauseButton {
-  color: var(--mb-accent) !important;
+.Root__main-view .main-trackList-rowPlayPauseButton,
+.Root__main-view .main-trackList-rowSectionEnd button,
+.Root__main-view .main-trackList-rowSectionEnd svg,
+.Root__main-view .main-trackList-rowSectionEnd path {
+  color: var(--mb-subtext) !important;
+  fill: currentColor !important;
+}
+
+.Root__main-view .main-trackList-trackListRow:hover .main-trackList-rowSectionEnd button,
+.Root__main-view .main-trackList-trackListRow:hover .main-trackList-rowSectionEnd svg,
+.Root__main-view .main-trackList-trackListRow:hover .main-trackList-rowSectionEnd path,
+.Root__main-view .main-trackList-rowSectionEnd button:hover,
+.Root__main-view .main-trackList-rowSectionEnd button:hover svg,
+.Root__main-view .main-trackList-rowSectionEnd button:hover path {
+  color: var(--mb-text) !important;
+  fill: currentColor !important;
+}
+
+.Root__main-view .main-trackList-rowSectionEnd button[aria-checked="true"],
+.Root__main-view .main-trackList-rowSectionEnd button[aria-checked="true"] svg,
+.Root__main-view .main-trackList-rowSectionEnd button[aria-checked="true"] path {
+  color: var(--mb-subtext) !important;
+  fill: currentColor !important;
+}
+
+/* The play-count column is a web-player statistic; BitChord's table is
+   Song / Artist / Time only. */
+.Root__main-view .main-trackList-rowSectionVariable,
+.Root__main-view .main-trackList-trackListHeader .main-trackList-rowSectionVariable {
+  display: none !important;
+}
+
+/* BitChord's table header reads Song, not Title. Column 2 is always the
+   title column across albums, playlists and the library. */
+.Root__main-view .main-trackList-trackListHeader [aria-colindex="2"] span.standalone-ellipsis-one-line {
+  font-size: 0 !important;
+}
+
+.Root__main-view .main-trackList-trackListHeader [aria-colindex="2"] span.standalone-ellipsis-one-line::after {
+  content: "Song";
+  font: var(--mb-callout-strong);
+  color: var(--mb-subtext);
+}
+
+/* Date added is a library statistic BitChord never shows. */
+.Root__main-view .main-trackList-trackListHeader [aria-colindex="4"] {
+  display: none !important;
+}
+
+.Root__main-view .main-trackList-trackListHeader .main-trackList-column:not(.main-trackList-durationHeader):not(:first-child) {
+  color: var(--mb-subtext) !important;
 }
 
 .Root__main-view .main-card-cardContainer {
-  background-color: #191919 !important;
-  border-radius: 10px;
+  background-color: transparent !important;
+  border-radius: var(--mb-r-art-md);
 }
 
 .Root__main-view .main-card-cardContainer:hover {
-  background-color: #202022 !important;
+  background-color: var(--mb-hover) !important;
+}
+
+/* Entity-page shelves carry the same 7px artwork and 12/15 lockup as the
+   home shelves. */
+.Root__main-view .main-card-imageContainer,
+.Root__main-view .main-card-image,
+.Root__main-view .main-card-cardContainer img {
+  border-radius: var(--mb-r-art-md) !important;
+}
+
+.Root__main-view .main-card-cardMetadata {
+  padding: 8px 0 0 !important;
+  background: transparent !important;
+}
+
+.Root__main-view .main-card-cardMetadata .main-card-cardTitle,
+.Root__main-view .main-card-cardMetadata a {
+  font: var(--mb-callout) !important;
+  color: var(--mb-text) !important;
+}
+
+.Root__main-view .main-card-cardMetadata .main-card-cardSubtitle,
+.Root__main-view .main-card-cardMetadata span {
+  font: var(--mb-callout) !important;
+  color: var(--mb-subtext) !important;
+}
+
+/* ---------- Artist hero ---------- */
+
+/* BitChord runs the artist photo full-bleed under the nav, centres a
+   clamp(34px, 5vw, 64px) name on it, and drops a white 56px play disc
+   underneath. This build ships the compact header for artists, so the
+   hero is rebuilt from the thumbnail it hands us. */
+body.mb-artist .Root__main-view .main-entityHeader-container {
+  position: relative !important;
+  display: block !important;
+  height: 620px !important;
+  min-height: 620px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  /* No stacking context here: the lifted action bar has to paint above
+     the header's own z-indexed children. */
+  z-index: auto !important;
+}
+
+body.mb-artist .Root__main-view .main-entityHeader-contentWrapper {
+  position: absolute !important;
+  inset: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  z-index: 2;
+}
+
+/* Fade the photo into the canvas so the name reads at any brightness. */
+body.mb-artist .Root__main-view .main-entityHeader-container::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(31, 31, 31, 0.3) 0%,
+    rgba(31, 31, 31, 0.1) 38%,
+    rgba(31, 31, 31, 0.62) 68%,
+    rgba(31, 31, 31, 0.94) 88%,
+    #1f1f1f 100%
+  );
+}
+
+body.mb-artist .Root__main-view .main-entityHeader-imageContainer {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+body.mb-artist .Root__main-view .main-entityHeader-image {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 0 !important;
+}
+
+body.mb-artist .Root__main-view .main-entityHeader-headerText {
+  position: relative !important;
+  z-index: 2;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
+  width: 100% !important;
+  gap: 10px;
+}
+
+body.mb-artist .Root__main-view .main-entityHeader-title {
+  display: block !important;
+  width: 100% !important;
+  text-align: center !important;
+}
+
+body.mb-artist .Root__main-view .main-entityHeader-title,
+body.mb-artist .Root__main-view .main-entityHeader-title * {
+  font-family: var(--mb-font) !important;
+  font-size: clamp(34px, 5vw, 64px) !important;
+  line-height: 1.05 !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  color: #ffffff !important;
+  text-align: center !important;
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.35);
+}
+
+/* The verified check is a saturated green badge; BitChord's artist hero
+   is monochrome over the photo. Only the name and the listener count
+   survive the header. */
+body.mb-artist .Root__main-view .main-entityHeader-headerText > *:not(.main-entityHeader-title):not(.main-entityHeader-detailsText) {
+  display: none !important;
+}
+
+body.mb-artist .Root__main-view .main-entityHeader-detailsText,
+body.mb-artist .Root__main-view .main-entityHeader-detailsText * {
+  font: var(--mb-callout) !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+  text-align: center !important;
+}
+
+body.mb-artist .Root__main-view [class*="verified"],
+body.mb-artist .Root__main-view svg[fill="#1ed760"],
+body.mb-artist .Root__main-view [style*="1ed760"] {
+  display: none !important;
+}
+
+/* Only the play disc belongs under the name; the stock row also carries
+   shuffle and overflow buttons. The disc sits on the canvas directly
+   beneath the photo, centred on the same axis as the name. */
+body.mb-artist .Root__main-view .main-entityHeader-container {
+  margin-bottom: 0 !important;
+}
+
+/* Encore renders a second play control in the entity topbar; the action
+   bar's disc is the only one BitChord shows. */
+body.mb-artist .Root__main-view .main-entityHeader-topbar .main-playButton-PlayButton,
+body.mb-artist .Root__main-view .main-topBar-topbarContent .main-playButton-PlayButton {
+  display: none !important;
+}
+
+body.mb-artist .Root__main-view .main-actionBar-ActionBar {
+  position: relative !important;
+  height: 104px !important;
+  margin-top: 0 !important;
+  background: transparent !important;
+}
+
+body.mb-artist .Root__main-view .main-actionBar-ActionBarRow {
+  justify-content: center !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  height: 104px !important;
+  position: relative;
+}
+
+body.mb-artist .Root__main-view .main-actionBar-ActionBarRow > *:not(.main-playButton-PlayButton) {
+  display: none !important;
+}
+
+/* The web player fades the hero play button in on hover; BitChord keeps
+   the disc on screen. */
+body.mb-artist .Root__main-view .main-playButton-PlayButton {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+body.mb-artist .Root__main-view .main-playButton-PlayButton button {
+  width: 56px !important;
+  min-width: 56px !important;
+  height: 56px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  visibility: visible !important;
+}
+
+body.mb-artist .Root__main-view .main-playButton-PlayButton button > span {
+  width: auto !important;
+  height: auto !important;
+  background: transparent !important;
+}
+
+body.mb-artist .Root__main-view .main-playButton-PlayButton button span[class*="button__label"],
+body.mb-artist .Root__main-view .main-playButton-PlayButton button span[class*="text"] {
+  display: none !important;
 }
 
 /* ---------- Encore accent wrappers ---------- */
@@ -2408,4 +3002,86 @@ button[data-encore-id="buttonPrimary"],
   --background-press: var(--mb-accent) !important;
   --essential-base: #ffffff !important;
   --text-base: #ffffff !important;
+  --background-bright-accent: var(--mb-accent) !important;
+  --essential-bright-accent: var(--mb-accent) !important;
+  --text-bright-accent: var(--mb-accent) !important;
+  --text-sub-bright: var(--mb-accent) !important;
+  --spice-button: var(--mb-accent) !important;
+  --spice-button-active: var(--mb-accent) !important;
+  --spice-highlight: var(--mb-accent) !important;
+}
+
+/* ---------- Global green kill ---------- */
+
+/* Ensure all progress bars, active states, and accent buttons use theme accent */
+[data-encore-id="buttonPrimary"],
+button[data-encore-id="buttonPrimary"],
+[role="button"][data-encore-id="buttonPrimary"] {
+  background-color: var(--mb-accent) !important;
+  border-color: var(--mb-accent) !important;
+  color: #ffffff !important;
+}
+
+[data-encore-id="buttonPrimary"]:hover,
+button[data-encore-id="buttonPrimary"]:hover {
+  background-color: var(--mb-accent) !important;
+  border-color: var(--mb-accent) !important;
+  filter: brightness(1.08) !important;
+}
+
+[data-encore-id="buttonPrimary"]:active,
+[data-encore-id="buttonPrimary"][aria-pressed="true"],
+button[data-encore-id="buttonPrimary"]:active,
+button[data-encore-id="buttonPrimary"][aria-pressed="true"] {
+  background-color: var(--mb-accent) !important;
+  border-color: var(--mb-accent) !important;
+  filter: brightness(0.95) !important;
+}
+
+/* Progress bar fills - all known variants */
+.x-progressBar-fillColor,
+[data-testid="progress-bar-fill"],
+.main-playbackBar-progressFill,
+.progress-bar__fill,
+[class*="progressBar"] [class*="fill"],
+[class*="ProgressBar"] [class*="Fill"] {
+  background-color: var(--mb-accent) !important;
+}
+
+/* Slider/range inputs for progress */
+input[type="range"]::-webkit-slider-thumb {
+  background-color: var(--mb-accent) !important;
+}
+
+input[type="range"]::-moz-range-thumb {
+  background-color: var(--mb-accent) !important;
+  border-color: var(--mb-accent) !important;
+}
+
+/* Active/selected states on various controls */
+[aria-selected="true"][data-encore-id],
+[aria-checked="true"][data-encore-id],
+[aria-pressed="true"][data-encore-id],
+.is-active[data-encore-id],
+.is-selected[data-encore-id] {
+  color: var(--mb-accent) !important;
+}
+
+/* Accent color for form controls */
+input[type="checkbox"]:checked,
+input[type="radio"]:checked,
+select option:checked {
+  accent-color: var(--mb-accent) !important;
+}
+
+/* Focus rings */
+*:focus-visible {
+  outline-color: var(--mb-accent) !important;
+}
+
+/* Links and interactive elements in active state */
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible {
+  outline-color: var(--mb-accent) !important;
 }

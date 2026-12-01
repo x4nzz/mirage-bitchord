@@ -14,7 +14,7 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var VERSION = "2.9.2";
+  var VERSION = "2.10.0";
   var ACCENT = "#fa243c";
 
   /* ============================================================
@@ -314,6 +314,7 @@
       ),
       image: firstImage(album.images || item.images),
       artist: artistLine(item),
+      album: album.name || item.album_name || meta.album_name || "",
       /* LibraryAPI reports { milliseconds }, the web player reports ms as a
          flat number; accept both. */
       duration: Number(
@@ -510,8 +511,10 @@
       railGroup("Spotify", NAV_SPOTIFY),
     ]);
 
+    /* BitChord lists the user's own playlists directly under the Spotify
+       group — no separate heading, no divider. The wrapper is a plain
+       item container appended to that group. */
     var dynamicWrap = el("div", { class: "mb-rail-group mb-rail-dynamic" }, [
-      el("div", { class: "mb-rail-group-title", text: "Your Playlists" }),
       el("div", { class: "mb-rail-group-items" }),
     ]);
     scroll.appendChild(dynamicWrap);
@@ -791,6 +794,7 @@
   }
 
   function trackRow(track, options) {
+    var table = Boolean(options && options.table);
     var art = el("div", { class: "mb-row-art" }, [
       track.image ? el("img", { src: track.image, alt: "", loading: "lazy" }) : null,
       el("span", { class: "mb-row-scrim" }),
@@ -798,10 +802,15 @@
       eqBars(),
     ]);
 
+    var title = el("div", { class: "mb-row-title" }, [
+      el("span", { class: "mb-row-name", text: track.name }),
+      track.explicit ? el("span", { class: "mb-explicit", text: "E" }) : null,
+    ]);
+
     var row = el(
       "button",
       {
-        class: "mb-row",
+        class: "mb-row" + (table ? " is-table" : ""),
         type: "button",
         "data-uri": track.uri,
         onclick: function () {
@@ -812,16 +821,20 @@
           }
         },
       },
-      [
-        art,
-        el("div", { class: "mb-row-text" }, [
-          el("div", { class: "mb-row-title" }, [
-            el("span", { class: "mb-row-name", text: track.name }),
-            track.explicit ? el("span", { class: "mb-explicit", text: "E" }) : null,
-          ]),
-          el("div", { class: "mb-row-sub", text: track.artist }),
-        ]),
-      ]
+      table
+        ? [
+            art,
+            title,
+            el("span", { class: "mb-row-artist", text: track.artist }),
+            el("span", { class: "mb-row-album", text: track.album }),
+          ]
+        : [
+            art,
+            el("div", { class: "mb-row-text" }, [
+              title,
+              el("div", { class: "mb-row-sub", text: track.artist }),
+            ]),
+          ]
     );
 
     /* List rows are wide enough for a right-aligned duration; the compact
@@ -831,6 +844,31 @@
     }
 
     return row;
+  }
+
+  function shelfCard(item) {
+    return el(
+      "button",
+      {
+        class: "mb-card" + (item.round ? " is-round" : ""),
+        type: "button",
+        "data-path": item.path || "",
+        onclick: function () {
+          if (item.path) go(item.path);
+        },
+      },
+      [
+        el("div", { class: "mb-card-art" }, [
+          item.image
+            ? el("img", { src: item.image, alt: "", loading: "lazy" })
+            : el("span", { class: "mb-card-initial", text: (item.name || "?").slice(0, 1) }),
+          el("span", { class: "mb-card-scrim" }),
+          el("span", { class: "mb-card-play", html: ICONS.play }),
+        ]),
+        el("div", { class: "mb-card-title", text: item.name }),
+        el("div", { class: "mb-card-sub", text: item.subtitle || "" }),
+      ]
+    );
   }
 
   function syncPlayingRows() {
@@ -905,31 +943,6 @@
       }),
       rail,
     ]);
-  }
-
-  function shelfCard(item) {
-    return el(
-      "button",
-      {
-        class: "mb-card" + (item.round ? " is-round" : ""),
-        type: "button",
-        "data-path": item.path || "",
-        onclick: function () {
-          if (item.path) go(item.path);
-        },
-      },
-      [
-        el("div", { class: "mb-card-art" }, [
-          item.image
-            ? el("img", { src: item.image, alt: "", loading: "lazy" })
-            : el("span", { class: "mb-card-initial", text: (item.name || "?").slice(0, 1) }),
-          el("span", { class: "mb-card-scrim" }),
-          el("span", { class: "mb-card-play", html: ICONS.play }),
-        ]),
-        el("div", { class: "mb-card-title", text: item.name }),
-        el("div", { class: "mb-card-sub", text: item.subtitle || "" }),
-      ]
-    );
   }
 
   function shelfSection(title, items, morePath) {
@@ -1148,11 +1161,20 @@
   /* Liked Songs and other long libraries read top-to-bottom, so they use a
      plain vertical list instead of the four-up home grid. */
   function trackList(tracks) {
-    var list = el("div", { class: "mb-track-list" });
+    var wrap = el("div", { class: "mb-track-list" });
+    wrap.appendChild(
+      el("div", { class: "mb-list-head" }, [
+        el("span", { class: "mb-list-cell", text: "" }),
+        el("span", { class: "mb-list-cell", text: "Song" }),
+        el("span", { class: "mb-list-cell", text: "Artist" }),
+        el("span", { class: "mb-list-cell", text: "Album" }),
+        el("span", { class: "mb-list-cell is-time", text: "Time" }),
+      ])
+    );
     tracks.forEach(function (track) {
-      list.appendChild(trackRow(track, { time: true }));
+      wrap.appendChild(trackRow(track, { time: true, table: true }));
     });
-    return list;
+    return wrap;
   }
 
   var VIEW_ROUTES = {
@@ -1983,7 +2005,7 @@
         like,
         pillButton("More options", ICONS.more, openMore),
         pillButton("Lyrics", ICONS.lyrics, function () {
-          toggleSheet(true);
+          go("/mirage-lyrics");
         }),
         pillButton("Queue", ICONS.queue, function () {
           toggleQueue(!state.queueOpen);
@@ -2171,32 +2193,66 @@
     var media = node.querySelector(".mb-bg-media");
     media.textContent = "";
     node.classList.remove("mb-bg-image", "mb-bg-video");
+    node.classList.remove("is-on");
+    document.body.classList.remove("mb-has-bg");
 
     if (!src || settings.bgType === "none") {
-      document.body.classList.remove("mb-has-bg");
-      node.classList.remove("is-on");
+      bgStyle();
       return;
     }
 
+    var loadTimer = 0;
+    var settled = false;
+
+    var settle = function () {
+      if (settled) return;
+      settled = true;
+      if (loadTimer) clearTimeout(loadTimer);
+    };
+
+    var onLoad = function () {
+      settle();
+      node.classList.add("is-on");
+      document.body.classList.add("mb-has-bg");
+      bgStyle();
+    };
+
+    var onError = function () {
+      settle();
+      /* Load failed — clear the broken media, keep bg off, and fall back to
+         stock dark surfaces so the UI never goes fully transparent. */
+      media.textContent = "";
+      node.classList.remove("mb-bg-image", "mb-bg-video");
+      node.classList.remove("is-on");
+      document.body.classList.remove("mb-has-bg");
+      bgStyle();
+    };
+
+    /* Safety timeout: if the media hasn't loaded in 8s, give up and restore
+       stock surfaces. Prevents a stuck transparent shell on slow/flaky loads. */
+    loadTimer = setTimeout(function () {
+      if (!settled) {
+        onError();
+      }
+    }, 8000);
+
     if (kind === "video") {
-      media.appendChild(
-        el("video", {
-          src: src,
-          muted: true,
-          loop: true,
-          autoplay: true,
-          playsinline: true,
-        })
-      );
+      var video = el("video", {
+        src: src,
+        muted: true,
+        loop: true,
+        autoplay: true,
+        playsinline: true,
+        oncanplay: onLoad,
+        onerror: onError,
+      });
+      media.appendChild(video);
       node.classList.add("mb-bg-video");
     } else {
-      media.appendChild(el("img", { src: src, alt: "" }));
+      var img = el("img", { src: src, alt: "", onload: onLoad, onerror: onError });
+      media.appendChild(img);
       node.classList.add("mb-bg-image");
     }
-
-    node.classList.add("is-on");
-    document.body.classList.add("mb-has-bg");
-    bgStyle();
   }
 
   function bgStyle() {
@@ -2220,11 +2276,16 @@
     idbGet(ASSET_KEY)
       .then(function (blob) {
         if (!blob) return;
-        bgObjectUrl = URL.createObjectURL(blob);
+        try {
+          bgObjectUrl = URL.createObjectURL(blob);
+        } catch (err) {
+          /* corrupted blob — treat as no background */
+          return;
+        }
         bgPaint(bgObjectUrl, /^video\//.test(blob.type) ? "video" : "image");
       })
       .catch(function () {
-        /* private mode blocks indexedDB */
+        /* private mode blocks indexedDB — keep stock surfaces */
       });
   }
 
@@ -2674,6 +2735,17 @@
       var title = head ? (head.textContent || "").trim() : "";
       if (SEARCH_BLOAT[title]) section.classList.add("mb-hidden");
     });
+
+    /* BitChord's landing is one grid of mood tiles under a single
+       "Moods & moments" heading; Spotify labels the same grid "Browse
+       all" and sizes it as a page title. */
+    if (landing) {
+      Array.prototype.forEach.call(host.querySelectorAll("h1, h2"), function (node) {
+        if ((node.textContent || "").trim() === "Browse all") {
+          node.textContent = "Moods & moments";
+        }
+      });
+    }
   }
 
   /* ---------- Lyrics prefetch ---------- */
@@ -2776,12 +2848,19 @@
 
   function onRoute() {
     syncOwnedViews();
+    document.body.classList.toggle("mb-artist", currentPath().indexOf("/artist/") === 0);
     ensureSearchBar();
     filterSearch();
     /* Encore fills the browse grid after the route callback returns; two
        delayed passes catch the render without an observer on every node. */
     clearTimeout(onRoute.filterTimer);
     onRoute.filterTimer = setTimeout(filterSearch, 600);
+    /* Encore can settle the route a beat after History fires, so the
+       artist flag gets one confirming pass. */
+    clearTimeout(onRoute.artistTimer);
+    onRoute.artistTimer = setTimeout(function () {
+      document.body.classList.toggle("mb-artist", currentPath().indexOf("/artist/") === 0);
+    }, 400);
     var rail = document.querySelector(".Root__nav-bar");
     if (rail && !rail.querySelector(".mb-rail")) buildRail();
     syncRailActive(state.rail);
@@ -2888,6 +2967,22 @@
     wirePlayer();
 
     mountShell.tries = (mountShell.tries || 0) + 1;
+
+    /* Safety net: if the theme shell hasn't mounted after ~30s (200 tries),
+       strip the custom background class so stock surfaces become visible again.
+       This prevents a permanent black screen if Spicetify fails to inject,
+       the DOM structure changes, or IndexedDB blocks the background. */
+    if (mountShell.tries === 200) {
+      var rail = document.querySelector(".mb-rail");
+      var home = document.querySelector(".mb-home");
+      var view = document.querySelector(".mb-view");
+      if (!rail && !home && !view) {
+        document.body.classList.remove("mb-has-bg");
+        var bg = document.querySelector(".mb-bg");
+        if (bg) bg.classList.remove("is-on");
+      }
+    }
+
     if ((!nav || !main) && mountShell.tries < 400) {
       setTimeout(mountShell, 150);
       return;
