@@ -16,3 +16,4 @@ dist/
 .env
 .env.*
 config.local.*
+shots-tmp/

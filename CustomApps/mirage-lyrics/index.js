@@ -2051,7 +2051,7 @@
     max-width: 880px;
     margin: 0 auto;
     padding: 11px 6px;
-    font-size: clamp(22px, 2.6vw, 30px);
+    font-size: clamp(24px, 2.1vw, 30px);
     font-weight: 700;
     line-height: 1.36;
     letter-spacing: -0.022em;

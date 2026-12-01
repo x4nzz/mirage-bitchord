@@ -1460,7 +1460,7 @@
       onclick: () => submit(inputEl.value),
     });
 
-          placeholder: "sk-…  ·  sk-ant-…  ·  AIza…  ·  gsk_…  ·  xai-…",
+    composeEl = el("div", { class: "mbdj-compose" }, [inputEl, sendBtn]);
 
     settingsEl = el("div", { class: "mbdj-settings" }, [
       el("div", { class: "mbdj-field" }, [
