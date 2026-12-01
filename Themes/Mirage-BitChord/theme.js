@@ -1180,6 +1180,7 @@
   var VIEW_ROUTES = {
     "/recently-played": { title: "Recently Played", kind: "recent" },
     "/browse/new-releases": { title: "New Releases", kind: "albums" },
+    "/library": { title: "Playlists", kind: "playlists" },
     "/library/albums": { title: "Albums", kind: "albums" },
     "/library/artists": { title: "Artists", kind: "artists" },
     "/library/playlists": { title: "Playlists", kind: "playlists" },
