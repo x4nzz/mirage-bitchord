@@ -14,8 +14,8 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var VERSION = "2.11.1";
-  var ACCENT = "#fa243c";
+  var VERSION = "2.11.2";
+  var ACCENT = "#FA586A";
 
   /* ============================================================
      Cover tint sampling
@@ -513,7 +513,7 @@
     ]);
 
     /* BitChord lists the user's own playlists directly under the Spotify
-       group Ã¢â‚¬â€ no separate heading, no divider. The wrapper is a plain
+       group ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â no separate heading, no divider. The wrapper is a plain
        item container appended to that group. */
     var dynamicWrap = el("div", { class: "mb-rail-group mb-rail-dynamic" }, [
       el("div", { class: "mb-rail-group-items" }),
@@ -2522,7 +2522,7 @@
   var ASSET_KEY = "background";
 
   var ACCENT_PRESETS = [
-    { id: "coral", label: "Coral", value: "#FA243C" },
+    { id: "coral", label: "Coral", value: "#FA586A" },
     { id: "ice", label: "Ice Blue", value: "#6FB7FF" },
     { id: "emerald", label: "Emerald", value: "#34D399" },
     { id: "violet", label: "Violet", value: "#A78BFA" },
@@ -2531,7 +2531,7 @@
   ];
 
   var SETTINGS_DEFAULT = {
-    accent: "#FA243C",
+    accent: "#FA586A",
     bgType: "none",
     bgUrl: "",
     bgOpacity: 0.55,
@@ -2710,7 +2710,7 @@
 
     var onError = function () {
       settle();
-      /* Load failed Ã¢â‚¬â€ clear the broken media, keep bg off, and fall back to
+      /* Load failed ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â clear the broken media, keep bg off, and fall back to
          stock dark surfaces so the UI never goes fully transparent. */
       media.textContent = "";
       node.classList.remove("mb-bg-image", "mb-bg-video");
@@ -2770,13 +2770,13 @@
         try {
           bgObjectUrl = URL.createObjectURL(blob);
         } catch (err) {
-          /* corrupted blob Ã¢â‚¬â€ treat as no background */
+          /* corrupted blob ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â treat as no background */
           return;
         }
         bgPaint(bgObjectUrl, /^video\//.test(blob.type) ? "video" : "image");
       })
       .catch(function () {
-        /* private mode blocks indexedDB Ã¢â‚¬â€ keep stock surfaces */
+        /* private mode blocks indexedDB ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â keep stock surfaces */
       });
   }
 
@@ -2833,7 +2833,7 @@
       type: "text",
       spellcheck: "false",
       maxlength: "7",
-      placeholder: "#FA243C",
+      placeholder: "#FA586A",
     });
 
     function paintSwatches() {
