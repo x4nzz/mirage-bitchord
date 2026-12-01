@@ -14,7 +14,7 @@
   if (window.__mirageBitChordThemeLoaded) return;
   window.__mirageBitChordThemeLoaded = true;
 
-  var VERSION = "2.11.0";
+  var VERSION = "2.11.1";
   var ACCENT = "#fa243c";
 
   /* ============================================================
@@ -435,7 +435,7 @@
     { label: "Recently Played", icon: ICONS.recent, path: "/recently-played" },
     { label: "Artists", icon: ICONS.artists, path: "/library/artists" },
     { label: "Albums", icon: ICONS.albums, path: "/library/albums" },
-    { label: "Songs", icon: ICONS.songs, path: "/collection/tracks" },
+    { label: "Songs", icon: ICONS.songs, path: "/library/songs" },
     { label: "Made for You", icon: ICONS.sparkle, path: "/genre/made-for-x-hub" },
   ];
 
@@ -446,7 +446,7 @@
 
   var NAV_SPOTIFY = [
     { label: "All Spotify Playlists", icon: ICONS.playlist, path: "/library/playlists" },
-    { label: "Liked Songs", icon: ICONS.heart, path: "/collection/tracks" },
+    { label: "Liked Songs", icon: ICONS.heart, path: "/collection/tracks", solo: true },
   ];
 
   function railItem(item, active) {
@@ -457,6 +457,7 @@
         type: "button",
         "aria-label": item.label,
         "data-path": item.path || "",
+        "data-solo": item.solo ? "1" : null,
         onclick: function () {
           go(item.path);
         },
@@ -512,7 +513,7 @@
     ]);
 
     /* BitChord lists the user's own playlists directly under the Spotify
-       group â€” no separate heading, no divider. The wrapper is a plain
+       group Ã¢â‚¬â€ no separate heading, no divider. The wrapper is a plain
        item container appended to that group. */
     var dynamicWrap = el("div", { class: "mb-rail-group mb-rail-dynamic" }, [
       el("div", { class: "mb-rail-group-items" }),
@@ -625,7 +626,9 @@
     if (!rail) return;
     var path = currentPath();
     var home = isHome();
-    Array.prototype.forEach.call(rail.querySelectorAll(".mb-rail-item"), function (node) {
+    var items = Array.prototype.slice.call(rail.querySelectorAll(".mb-rail-item"));
+    var matches = [];
+    items.forEach(function (node) {
       var target = node.getAttribute("data-path") || "";
       var active = false;
       if (target === "/") active = home;
@@ -634,7 +637,22 @@
       else if (target === "/genre/made-for-x-hub") active = path.indexOf("/genre/") === 0;
       else if (target) active = path === target || path.indexOf(target + "/") === 0;
       node.classList.toggle("is-active", active);
+      if (active) matches.push(node);
     });
+
+    /* Several rail entries can resolve to the same page (Songs, Liked Music and
+       Liked Songs all land on the collection), so a lone canonical entry takes
+       the highlight and the duplicates stay quiet. */
+    if (matches.length > 1) {
+      var solo = matches.filter(function (node) {
+        return node.getAttribute("data-solo") === "1";
+      });
+      if (solo.length) {
+        matches.forEach(function (node) {
+          if (solo.indexOf(node) === -1) node.classList.remove("is-active");
+        });
+      }
+    }
   }
 
   /* ============================================================
@@ -1462,6 +1480,119 @@
     });
   }
 
+  /* BitChord's artist page is a full-bleed photo with the name and a single
+     white disc near its base, then a four-column Top Songs grid. Encore's page
+     is a 264px cover plus a "Popular" list and a "You liked" column, so the
+     whole view is rebuilt from the artist document instead of restyled. */
+  function renderArtist(mount, artistUri, attempt) {
+    var tries = attempt || 0;
+    var defs = Spicetify.GraphQL && Spicetify.GraphQL.Definitions;
+
+    var load = defs && defs.queryArtistOverview
+      ? Spicetify.GraphQL.Request(defs.queryArtistOverview, {
+          uri: artistUri,
+          locale: "",
+          includePrerelease: true,
+        }).then(function (res) {
+          return (res && res.data && res.data.artistUnion) || null;
+        })
+      : Promise.resolve(null);
+
+    load
+      .then(function (artist) {
+        if (!mount.isConnected) return;
+        if (!artist && tries < 3) {
+          setTimeout(function () {
+            if (mount.isConnected) renderArtist(mount, artistUri, tries + 1);
+          }, 900 * (tries + 1));
+          return;
+        }
+        if (!artist) {
+          mount.appendChild(el("div", { class: "mb-empty", text: "Couldn't load this artist." }));
+          return;
+        }
+
+        var name = (artist.profile && artist.profile.name) || "";
+        var avatarSources = artist.visuals && artist.visuals.avatarImage && artist.visuals.avatarImage.sources;
+        var headerSources = artist.headerImage && artist.headerImage.sources;
+        var photo = artUrl(headerSources) || artUrl(avatarSources);
+
+        var hero = el("div", { class: "mb-ar-hero" }, [
+          photo
+            ? el("div", { class: "mb-ar-photo", style: "background-image:url(" + photo + ")" })
+            : el("div", { class: "mb-ar-photo" }),
+          el("div", { class: "mb-ar-meta" }, [
+            el("h1", { class: "mb-ar-name", text: name }),
+            el("button", {
+              class: "mb-ar-play",
+              type: "button",
+              title: "Play",
+              "aria-label": "Play " + name,
+              html: ICONS.play,
+              onclick: function () {
+                try {
+                  Spicetify.Player.playUri(artist.uri);
+                } catch (err) {
+                  /* player not ready */
+                }
+              },
+            }),
+          ]),
+        ]);
+
+        var trackItems = (artist.discography && artist.discography.topTracks && artist.discography.topTracks.items) || [];
+        var topTracks = [];
+        trackItems.forEach(function (wrap) {
+          /* Top tracks arrive as `{ track: {...} }`, unlike the search rows
+             that `searchItem` unwraps. */
+          var data = (wrap && wrap.track) || searchItem(wrap);
+          if (!data || !data.uri) return;
+          var names = ((data.artists && data.artists.items) || [])
+            .map(function (entry) {
+              return entry && entry.profile && entry.profile.name;
+            })
+            .filter(Boolean);
+          topTracks.push({
+            uri: data.uri,
+            name: data.name || "",
+            artist: names.join(", "),
+            album: (data.albumOfTrack && data.albumOfTrack.name) || "",
+            image: artUrl(data.albumOfTrack && data.albumOfTrack.coverArt && data.albumOfTrack.coverArt.sources),
+            duration: (data.duration && data.duration.totalMilliseconds) || 0,
+            explicit: Boolean(data.contentRating && data.contentRating.label === "EXPLICIT"),
+          });
+        });
+
+        var body = el("div", { class: "mb-ar-body" });
+        body.appendChild(
+          el("h2", { class: "mb-ar-head" }, [
+            el("span", { text: "Top Songs" }),
+            el("span", { class: "mb-ar-chev", html: ICONS.chevron || "" }),
+          ])
+        );
+
+        if (topTracks.length) {
+          var grid = el("div", { class: "mb-ar-top" });
+          topTracks.slice(0, 12).forEach(function (track) {
+            grid.appendChild(trackRow(track));
+          });
+          body.appendChild(grid);
+        } else {
+          body.appendChild(el("div", { class: "mb-empty", text: "No top tracks yet." }));
+        }
+
+        mount.textContent = "";
+        mount.appendChild(hero);
+        mount.appendChild(body);
+        syncPlayingRows();
+      })
+      .catch(function () {
+        if (mount.isConnected) {
+          mount.appendChild(el("div", { class: "mb-empty", text: "Couldn't load this artist." }));
+        }
+      });
+  }
+
   var VIEW_ROUTES = {
     "/recently-played": { title: "Recently Played", kind: "recent" },
     "/browse/new-releases": { title: "New Releases", kind: "albums" },
@@ -1470,6 +1601,7 @@
     "/library/artists": { title: "Artists", kind: "artists" },
     "/library/playlists": { title: "Playlists", kind: "playlists" },
     "/collection/tracks": { title: "Liked Songs", kind: "liked" },
+    "/library/songs": { title: "Songs", kind: "liked" },
     "/now-playing": { title: "Now playing", kind: "nowplaying" },
   };
 
@@ -1477,6 +1609,15 @@
     var path = currentPath();
     if (path === "/genre/made-for-x-hub" || path === "/genre/0JQ5DAt0tbjZptfcdMSKl3") {
       return { title: "Made For You", kind: "playlists", key: "made-for" };
+    }
+    var artistMatch = /^\/artist\/([A-Za-z0-9]+)$/.exec(path);
+    if (artistMatch) {
+      return {
+        title: "",
+        kind: "artist",
+        key: "artist:" + artistMatch[1],
+        uri: "spotify:artist:" + artistMatch[1],
+      };
     }
     var spec = VIEW_ROUTES[path];
     if (!spec) {
@@ -1517,6 +1658,12 @@
     if (spec.kind === "search") {
       mount.classList.add("mb-sr");
       renderSearch(mount, spec.query);
+      return;
+    }
+
+    if (spec.kind === "artist") {
+      mount.classList.add("mb-ar");
+      renderArtist(mount, spec.uri);
       return;
     }
 
@@ -2563,7 +2710,7 @@
 
     var onError = function () {
       settle();
-      /* Load failed â€” clear the broken media, keep bg off, and fall back to
+      /* Load failed Ã¢â‚¬â€ clear the broken media, keep bg off, and fall back to
          stock dark surfaces so the UI never goes fully transparent. */
       media.textContent = "";
       node.classList.remove("mb-bg-image", "mb-bg-video");
@@ -2623,13 +2770,13 @@
         try {
           bgObjectUrl = URL.createObjectURL(blob);
         } catch (err) {
-          /* corrupted blob â€” treat as no background */
+          /* corrupted blob Ã¢â‚¬â€ treat as no background */
           return;
         }
         bgPaint(bgObjectUrl, /^video\//.test(blob.type) ? "video" : "image");
       })
       .catch(function () {
-        /* private mode blocks indexedDB â€” keep stock surfaces */
+        /* private mode blocks indexedDB Ã¢â‚¬â€ keep stock surfaces */
       });
   }
 

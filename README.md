@@ -25,9 +25,9 @@ install.ps1 / install.sh    installers
 | --- |
 | ![Search results](screenshots/search-results.jpg) |
 
-| Liked songs |
-| --- |
-| ![Liked songs](screenshots/liked.jpg) |
+| Liked songs | Songs |
+| --- | --- |
+| ![Liked songs](screenshots/liked.jpg) | ![Songs](screenshots/songs.jpg) |
 
 | Artist | Lyrics |
 | --- | --- |
@@ -55,6 +55,10 @@ install.ps1 / install.sh    installers
 - Search results are rebuilt from Spotify's own search documents into BitChord's
   layout: top-result cards three across, a fixed-width artist shelf, then album,
   song and playlist sections, each with a 17/22 section head.
+- Artist pages are rebuilt the same way: a full-bleed photo that dissolves into the
+  canvas, the name and one white disc near its base, then a four-column Top Songs
+  grid. Album and playlist tables run monochrome with a Song / Artist / Album / Time
+  header and no web-player filter or sort controls.
 - Native scrollbars removed, soft bottom fades on the main view and right rail.
 - Right-side Now Playing panel truncates long titles instead of clipping into the
   action icons.
