@@ -3060,8 +3060,15 @@ body.mb-artist .Root__main-view .main-playButton-PlayButton button span[class*="
   display: none !important;
 }
 
-/* ---------- Encore accent wrappers ---------- */
+/* Encore's loading spinner draws a saturated green ring; BitChord has no
+   green in its palette. */
+.Root__main-view svg circle[stroke="#1ed760"],
+.Root__main-view svg circle[stroke="#1ED760"],
+.Root__main-view circle[style*="1ed760"] {
+  stroke: rgba(255, 255, 255, 0.25) !important;
+}
 
+/* ---------- Encore accent wrappers ---------- */
 /* Encore wraps several stock controls in .encore-bright-accent-set, which
    re-injects #1ed760 through custom properties on artist and playlist
    pages. Flatten the wrapper onto the theme accent. */
